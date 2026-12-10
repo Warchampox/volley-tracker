@@ -1715,3 +1715,65 @@ input[type="file"] { display: none; }
 }
 .vt-ex-name-btn:active { opacity: 0.7; }
 .vt-exm-lock { margin: calc(-1 * var(--sp-2)) 0 0; font-size: var(--fs-sm); color: var(--text-dim); }
+
+/* Circuitos. Fondo tintado (el azul de --blue-text al 12%) + acento --blue:
+   ÚNICA excepción a "sin tinte de fondo en bloques". "CIRCUITO" va arriba del
+   nombre. Los divisores internos son más tenues para no pelear con el fondo. */
+.vt-block.vt-circuit { border-left-color: var(--blue); background: rgba(90, 139, 238, 0.12); padding-right: var(--sp-4); }
+.vt-cir-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.vt-cir-title { flex: 1; min-width: 0; }
+.vt-cir-eyebrow { margin: 0; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: var(--track); color: var(--blue-text); }
+.vt-cir-name { margin: 2px 0; font-size: var(--fs-xl); font-weight: 600; }
+.vt-cir-meta { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.vt-cir-steps { cursor: default; }
+.vt-cir-steps[data-a] { cursor: pointer; }
+.vt-cir-step {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center;
+  min-height: 52px; padding: var(--sp-2) 0; border-top: 1px solid rgba(235, 235, 245, 0.10);
+}
+.vt-cir-step-name { font-size: var(--fs-md); font-weight: 500; }
+.vt-cir-step-val { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.vt-cir-step-val small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--text-dim); }
+.vt-cir-step.is-rest .vt-cir-step-name, .vt-cir-step.is-rest .vt-cir-step-val { color: var(--text-dim); font-weight: 400; }
+.vt-cir-empty { margin: 0; padding: var(--sp-3) 0; color: var(--text-dim); font-size: var(--fs-sm); border-top: 1px solid rgba(235, 235, 245, 0.10); }
+.vt-cir-cta {
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  width: 100%; height: 48px; margin-top: var(--sp-3); border: none; border-radius: var(--r-md);
+  background: var(--blue); color: var(--text); font-size: var(--fs-md); font-weight: 600; cursor: pointer;
+}
+.vt-cir-cta:disabled { opacity: 0.4; cursor: default; }
+.vt-cir-done-meta { color: var(--text-dim); font-size: var(--fs-sm); font-weight: 400; margin-left: auto; }
+.vt-org-cir { display: block; }
+.vt-picker-circuit { color: var(--blue-text); font-weight: 600; }
+
+/* Editor del circuito (hoja alta). */
+.vt-cir-sheet { height: 92vh; max-height: 92vh; }
+.vt-cir-done { font-size: var(--fs-md); font-weight: 600; padding: var(--sp-2) 0; min-height: 44px; }
+.vt-cir-body { padding: 0 var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); }
+.vt-cir-field {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  min-height: 52px; border-top: 1px solid var(--line); color: var(--text-dim);
+}
+.vt-cir-field > span:first-child { flex-shrink: 0; }
+.vt-cir-field-col { flex-direction: column; align-items: stretch; gap: var(--sp-1); padding: var(--sp-2) 0; }
+.vt-cir-field-col .vt-input { color: var(--text); }
+.vt-cir-secs { color: var(--text-dim); }
+.vt-cir-secs input, .vt-cir-num { width: 6ch; text-align: right; font-weight: 600; color: var(--text); background: var(--editable-line); border: none; padding: var(--sp-2) 0; }
+.vt-stepper { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.vt-stepper button {
+  width: 44px; height: 44px; border: none; border-radius: var(--r-sm); background: var(--surface-2);
+  color: var(--text); font-size: var(--fs-lg); font-weight: 600; cursor: pointer;
+}
+.vt-stepper b { min-width: 2ch; text-align: center; color: var(--text); font-size: var(--fs-lg); }
+.vt-cir-elist { margin-top: var(--sp-4); }
+.vt-cir-erow { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; border-top: 1px solid var(--line); }
+.vt-cir-erow-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: var(--sp-2) 0; border: none; background: none; color: var(--text); text-align: left; cursor: pointer;
+}
+.vt-cir-erow-val { font-size: var(--fs-sm); color: var(--text-dim); }
+.vt-cir-adds { display: flex; gap: var(--sp-4); border-top: 1px solid var(--line); }
+.vt-cir-seg { margin: var(--sp-3) 0; background: var(--bg); } /* sobre la hoja (--surface) el fondo del control va en negro */
+.vt-cir-saved-head { margin: var(--sp-4) var(--sp-3) var(--sp-1); }
+.vt-cir-create { margin-top: var(--sp-6); }
+.vt-cir-none { padding: var(--sp-4); }

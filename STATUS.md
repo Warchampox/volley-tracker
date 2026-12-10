@@ -1730,3 +1730,15 @@ Entradas nuevas al final. No reescribir lo anterior.
   el editor se ajustan los objetivos (reps ↔ segundos).
 - Verificado a 360 y 390 px, y el toque largo sobre el nombre sigue entrando
   a Organizar sin abrir el menú.
+- Fase 2 (circuitos: modelo y editor): `kind: "circuit"` dentro de
+  `exercises` (rutina y sesión, con `log` en la sesión). Bloque tintado con
+  "CIRCUITO", resumen en una frase y pasos con "cada lado"; hoja del circuito
+  (nombre, vueltas, descansos, pasos con arrastre, "+ Descanso", paso con
+  ejercicio o nombre libre, Tiempo/Repeticiones, cada lado, peso); atajo
+  "Intervalos"; "+ Agregar circuito" en el selector; circuitos guardados
+  (llave `circuits`, en Ajustes, respaldo y Borrar datos). Los recorridos que
+  leen `.sets` saltan los circuitos (`exItems`).
+- Verificado a 360 y 390 px: el circuito de plancha (resumen "Unos 7 min"),
+  plantillas independientes, Intervalos 40/20 × 3, Organizar (sin
+  superserie), finalizar con un circuito sin iniciar (no se guarda) y
+  eliminar del catálogo un ejercicio usado en un paso (queda nombre libre).
