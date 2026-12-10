@@ -1720,3 +1720,13 @@ Entradas nuevas al final. No reescribir lo anterior.
   imágenes (7,3 MB) y reimportarla en otro perfil limpio da lo mismo. Con
   las guías apagadas, 11 pantallas comparadas contra la versión anterior:
   idénticas salvo la fila nueva de Ajustes. Falta en los teléfonos.
+
+## 2026-12-10
+- Circuitos, fase 1 (editar sin salir): tocar el nombre de un ejercicio en la
+  sesión o el editor abre "Editar ejercicio" / "Ver detalle". El detalle se
+  abre encima (`ui.detailOverRoutines`) y "Atrás" vuelve a la misma altura.
+  Con series marcadas en la sesión, tipo y unilateral quedan bloqueados con
+  la línea de aviso; sin marcar, sus series se rehacen con el tipo nuevo; en
+  el editor se ajustan los objetivos (reps ↔ segundos).
+- Verificado a 360 y 390 px, y el toque largo sobre el nombre sigue entrando
+  a Organizar sin abrir el menú.

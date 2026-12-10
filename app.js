@@ -290,6 +290,12 @@ async function addExerciseImage(exId, role, file) {
   render();
 }
 
+// Nombre del ejercicio en un bloque de la sesión o del editor: un toque abre
+// el menú "Editar ejercicio" / "Ver detalle"; un toque largo sigue entrando a
+// Organizar (el long-press lo deja pasar y suppressClickUntil come el click).
+const exNameBtnHTML = (exId, name, ctx, idx) => !name ? esc("(eliminado)")
+  : `<button class="vt-ex-name-btn" data-a="exname-menu" data-id="${exId}" data-ctx="${ctx}" data-idx="${idx}" aria-haspopup="dialog">${esc(name)}</button>`;
+
 // ¿El ejercicio tiene guía (imagen o pasos)? Solo con las guías encendidas.
 const hasGuide = (exId) => !!settings.exerciseGuides
   && (hasMedia(exId, "main") || hasMedia(exId, "easier") || !!exMap()[exId]?.howTo?.steps?.length);
@@ -398,6 +404,7 @@ const ui = {
   sessionRpeEdit: false,  // en el detalle de sesión: mostrando los botones 1–10 para poner/cambiar el RPE
   howToEdit: null,        // exId cuyos pasos de "Cómo se hace" se están editando (detalle de ejercicio)
   howToSheet: null,       // null | {exId, note, ctx} — hoja "Cómo se hace" (botón ⓘ)
+  detailOverRoutines: false, // el detalle de ejercicio se abrió encima de la sesión o del editor ("Ver detalle")
   historyQuery: "",       // buscador del historial (dentro de Progreso), filtra por nombre de rutina/sesión
   historyRange: "todo",   // "todo" | "1m" | "3m" | "1a" — se aplica en conjunto (AND) con historyQuery
   progressDetail: null,      // id del ejercicio cuyo detalle está abierto (desde Ejercicios o Progreso), o null
@@ -1109,7 +1116,7 @@ function render() {
   // El detalle de ejercicio se abre desde Ejercicios o desde Progreso y se
   // dibuja sobre la pestaña donde se abrió (la nav no cambia; "volver"
   // regresa a esa misma pestaña).
-  if (ui.progressDetail && (ui.tab === "ejercicios" || ui.tab === "progreso")) view = exerciseDetailHTML();
+  if (ui.progressDetail && (ui.tab === "ejercicios" || ui.tab === "progreso" || ui.detailOverRoutines)) view = exerciseDetailHTML();
   else if (ui.sessionDetail && ui.tab === "progreso") view = sessionDetailHTML();
   else view = tabViewHTML(ui.tab);
 
@@ -1735,6 +1742,7 @@ function actionsMenuHTML(p) {
       r("folder-del", "trash", "Eliminar", true)],
     session: [r("hist-del", "trash", "Eliminar", true)],
     exercise: [r("ex-edit", "pencil", "Editar"), r("ex-del", "trash", "Eliminar", true)],
+    exname: [r("ex-edit", "pencil", "Editar ejercicio"), r("exname-detail", "barbell", "Ver detalle")],
   }[p.sheet] || [];
   const firstDanger = rows.findIndex((x) => x.danger);
   return rows.map((x, i) => (i === firstDanger && i > 0 ? '<div class="vt-pop-sep"></div>' : "") + x.html).join("");
@@ -1940,7 +1948,7 @@ function editorHTML() {
         return `<div class="vt-block ${lbl && !lbl.isLast ? "vt-linked-next" : ""}" style="border-left-color:${blockAccentColor(ex, lbl)}" data-block-idx="${idx}">
           <div class="vt-block-body">
             <div class="vt-card-top">
-              <h2>${lbl ? `<span class="vt-ss-badge">${lbl.letter}${lbl.pos}</span>` : ""}${esc(ex?.name || "(eliminado)")}${infoBtnHTML(it.exerciseId, ex?.name || "", "editor", idx)}</h2>
+              <h2>${lbl ? `<span class="vt-ss-badge">${lbl.letter}${lbl.pos}</span>` : ""}${exNameBtnHTML(it.exerciseId, ex?.name, "editor", idx)}${infoBtnHTML(it.exerciseId, ex?.name || "", "editor", idx)}</h2>
             </div>
             <div class="vt-sets vt-targets">
               <div class="vt-set-caps">${caps}</div>
@@ -2022,7 +2030,7 @@ function trainActiveHTML() {
         return `<div class="vt-block ${lbl && !lbl.isLast ? "vt-linked-next" : ""}" style="border-left-color:${accent}" data-block-idx="${exIdx}" data-ex-block="${exIdx}">
           <div class="vt-block-body">
             <div class="vt-card-top">
-              <h2>${lbl ? `<span class="vt-ss-badge">${lbl.letter}${lbl.pos}</span>` : ""}${esc(ex?.name || "(eliminado)")}${infoBtnHTML(e.exerciseId, ex?.name || "", "live", exIdx)}${e.target?.percent ? `<span class="vt-badge" style="margin-left:var(--sp-2)">@${e.target.percent}%</span>` : ""}</h2>
+              <h2>${lbl ? `<span class="vt-ss-badge">${lbl.letter}${lbl.pos}</span>` : ""}${exNameBtnHTML(e.exerciseId, ex?.name, "live", exIdx)}${infoBtnHTML(e.exerciseId, ex?.name || "", "live", exIdx)}${e.target?.percent ? `<span class="vt-badge" style="margin-left:var(--sp-2)">@${e.target.percent}%</span>` : ""}</h2>
             </div>
             ${e.note ? `<p class="vt-coach-note">${esc(e.note)}</p>` : ""}
             <div class="vt-ex-meta">
@@ -3739,7 +3747,7 @@ function exerciseModalHTML() {
             </select>
           </label>
           <label>Tipo de registro
-            <select class="vt-input" id="exm-type" data-c="exm-type">
+            <select class="vt-input" id="exm-type" data-c="exm-type" ${m.lockType ? "disabled" : ""}>
               ${Object.entries(TYPES).map(([id, t]) => `<option value="${id}" ${m.type === id ? "selected" : ""}>${t.label}</option>`).join("")}
             </select>
           </label>
@@ -3754,8 +3762,9 @@ function exerciseModalHTML() {
           </label>
           <div class="vt-modal-toggle-row" id="exm-uni-row" style="${m.type === "time" ? "display:none" : ""}">
             <span>Ejercicio unilateral</span>
-            <input type="checkbox" class="vt-switch" id="exm-unilateral" ${m.unilateral ? "checked" : ""} autocomplete="off">
+            <input type="checkbox" class="vt-switch" id="exm-unilateral" ${m.unilateral ? "checked" : ""} ${m.lockType ? "disabled" : ""} autocomplete="off">
           </div>
+          ${m.lockType ? `<p class="vt-muted vt-exm-lock">Para cambiar el tipo, desmarca sus series o hazlo al terminar la sesión</p>` : ""}
           <label class="vt-modal-toggle-row" id="exm-jumps-row" style="${m.type === "time" ? "display:none" : ""}">
             <span>Cuenta como saltos<small>Sus reps suman al conteo de saltos en gimnasio</small></span>
             <input type="checkbox" class="vt-switch" id="exm-jumps" data-c="exm-jumps" ${(m.jumpsChecked ?? countsJumps(m)) ? "checked" : ""} autocomplete="off">
@@ -3935,6 +3944,24 @@ function tabHeaderHTML(title) {
 }
 
 /* -------------------------------- Lógica de sesión -------------------------------- */
+
+// ¿Este ejercicio ya tiene series marcadas en la sesión en curso?
+const exHasDoneSets = (exId) => !!ui.activeSession?.exercises.some((e) => e.exerciseId === exId && e.sets?.some((st) => st.done));
+
+// Cambió el tipo de registro o el unilateral de un ejercicio: en la sesión en
+// curso sus series (ninguna marcada) se rehacen con el tipo nuevo, misma
+// cantidad; en el editor abierto se ajustan los objetivos (reps ↔ segundos).
+function adaptToTypeChange(exId, type, unilateral) {
+  for (const e of ui.activeSession?.exercises || []) {
+    if (e.exerciseId !== exId || e.sets.some((st) => st.done)) continue;
+    e.sets = e.sets.map(() => defaultSet(type, e.target, null, unilateral));
+  }
+  for (const it of ui.editingRoutine?.exercises || []) {
+    if (it.exerciseId !== exId) continue;
+    if (type === "time") it.targetSeconds = num(it.targetSeconds) || 30;
+    else it.targetReps = num(it.targetReps) || 10;
+  }
+}
 
 function defaultSet(type, target, prevSet, unilateral) {
   // Si la serie anterior es calentamiento, la nueva nace calentamiento (otro
@@ -5377,7 +5404,7 @@ document.addEventListener("pointerdown", (e) => {
   if (ui.exerciseEditMode) return; // el long-press solo sirve para ENTRAR, no hace nada ya adentro
   if (!ui.editingRoutine && !ui.activeSession) return;
   const blockEl = e.target.closest("[data-block-idx]");
-  if (!blockEl || e.target.closest("input, textarea, button, .vt-check, .vt-settype-btn, .vt-timer-btn, .vt-info-btn")) return;
+  if (!blockEl || e.target.closest("input, textarea, button:not(.vt-ex-name-btn), .vt-check, .vt-settype-btn, .vt-timer-btn, .vt-info-btn")) return;
   // Bloquea selección de texto/menú contextual/zoom del navegador sobre este
   // gesto — si no, le gana la carrera al temporizador de long-press de abajo.
   e.preventDefault();
@@ -6102,6 +6129,7 @@ document.addEventListener("click", (e) => {
     }
     case "prog-detail-close":
       ui.progressDetail = null;
+      ui.detailOverRoutines = false;
       ui.howToEdit = null;
       releaseMediaURLs();
       render(); window.scrollTo(0, ui.detailReturnScroll || 0);
@@ -6133,9 +6161,17 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "ex-new": ui.exerciseModal = { id: null, name: "", group: "Custom", type: "weight" }; render(); break;
+    case "exname-menu": openPopover(el, { kind: "actions", sheet: "exname", id }); break;
+    case "exname-detail": // encima de la sesión o del editor: "Atrás" vuelve ahí, sin minimizar nada
+      ui.detailReturnScroll = window.scrollY;
+      ui.detailOverRoutines = ui.tab === "rutinas";
+      ui.progressDetail = id; ui.progressMetric = null;
+      render(); window.scrollTo(0, 0);
+      break;
     case "ex-edit": {
       const ex = exercises.find((x) => x.id === id);
-      if (ex) ui.exerciseModal = { ...ex, muscles: ex.muscles ? deepClone(ex.muscles) : undefined };
+      // Con series marcadas en la sesión en curso, el tipo y el unilateral no se tocan.
+      if (ex) ui.exerciseModal = { ...ex, muscles: ex.muscles ? deepClone(ex.muscles) : undefined, lockType: exHasDoneSets(ex.id) };
       ui.muscleSheet = el.dataset.sheet === "muscles"; // "Asignar" del detalle abre directo la hoja
       render();
       break;
@@ -6181,6 +6217,7 @@ document.addEventListener("click", (e) => {
       const jumpsVal = !!document.getElementById("exm-jumps")?.checked;
       const countsJumpsVal = type !== "time" && jumpsVal !== (group === "Pliometría") ? jumpsVal : undefined;
       const m = ui.exerciseModal;
+      const before = m.id ? exercises.find((x) => x.id === m.id) : null;
       // Los músculos se guardan aunque cuente como saltos: si después se
       // desactiva, vuelven. El mapa igual ignora los ejercicios de saltos.
       const muscles = cleanMuscles({ muscles: m.muscles && deepClone(m.muscles) }).muscles;
@@ -6194,6 +6231,7 @@ document.addEventListener("click", (e) => {
       }
       ui.muscleSheet = false;
       persistExercises();
+      if (before && (before.type !== type || !!before.unilateral !== !!unilateral)) adaptToTypeChange(exId, type, !!unilateral);
       ui.exerciseModal = null;
       // Si se abrió desde un picker (crear con personalización completa), lo
       // agrega automáticamente a esa rutina/sesión — aplica a cualquier
