@@ -7627,7 +7627,8 @@ window.addEventListener("scroll", () => {
       const c = savedActiveSession.exercises[pl.idx];
       const step = isCircuit(c) ? circuitSequence(c)[pl.pos] : null;
       if (!step) delete savedActiveSession.player;
-      else if (!pl.paused) { pl.paused = true; pl.pausedLeft = step.mode === "time" ? Math.max(1000, num(pl.leftSnapshot) || step.seconds * 1000) : null; }
+      // Un paso de repeticiones ya espera "Listo": solo los de tiempo vuelven en pausa.
+      else if (!pl.paused && step.mode === "time") { pl.paused = true; pl.pausedLeft = Math.max(1000, num(pl.leftSnapshot) || step.seconds * 1000); }
     }
     if (savedActiveSession.runningTimerInfo) {
       const info = savedActiveSession.runningTimerInfo;
