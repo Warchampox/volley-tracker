@@ -1753,3 +1753,14 @@ Entradas nuevas al final. No reescribir lo anterior.
 - Verificado a 360 px simulando el tiempo (bloqueo de 20 s, pausa, recarga en
   un paso de tiempo y en uno de reps, salir y continuar, terminar). Falta en
   el teléfono: el sonido, la vibración y el wake lock de verdad.
+- Fase 4 (registro): circuitos guardados con su `log` (los sin iniciar no
+  cuentan), fila "CIRCUITO … 2 de 2 vueltas · 6:55" expandible en el resumen
+  y el detalle, Series por vuelta, volumen, mapa muscular, saltos y reparto
+  por grupo; sin PRs. Repetir los copia en cero; "Guardar como rutina" y el
+  diff con la rutina los manejan por id ("Actualizar el circuito en la
+  rutina"). Compartir incluye los ejercicios de los pasos; la importación
+  valida (`cleanCircuit`). CLAUDE.md al día; sw.js → vbprep-v44.
+- Verificado: circuito de pliometría por reps (volumen 1210, 19 saltos, 5
+  series, 7 de cuádriceps), uno a medias y uno sin iniciar, diff y
+  sincronización, carpeta importada en un perfil limpio con valores fuera de
+  rango, y una rutina sin circuitos idéntica a antes (10 pantallas).

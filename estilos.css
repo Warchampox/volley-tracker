@@ -1815,3 +1815,9 @@ input[type="file"] { display: none; }
 .vt-pl-big-fin { font-size: 72px; }
 .vt-pl-finline { margin: var(--sp-2) 0 0; font-size: var(--fs-xl); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .vt-pl-bar b { transition: none; } }
+/* Circuito hecho en el resumen y el detalle de sesión: se expande para ver los pasos. */
+.vt-cir-done > summary { list-style: none; cursor: pointer; }
+.vt-cir-done > summary::-webkit-details-marker { display: none; }
+.vt-cir-done .vt-row-name .vt-cir-eyebrow { display: block; }
+.vt-cir-done-steps { padding-left: var(--sp-3); border-left: 3px solid var(--blue); margin-bottom: var(--sp-2); }
+.vt-diff-sub { display: block; font-size: var(--fs-sm); color: var(--text-dim); }

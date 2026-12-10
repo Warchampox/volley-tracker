@@ -44,7 +44,8 @@
   archivo con `cache: "reload"` para no guardar versiones viejas desde la
   caché HTTP del navegador; no quitarlo.
 - Persistencia: localStorage (routines, sessions, custom-exercises,
-  settings). Sin backend. Sync entre dispositivos es manual, vía
+  settings, circuits — los circuitos guardados para reusar, plantillas sin
+  `log`; van en el respaldo completo, la importación y Borrar datos). Sin backend. Sync entre dispositivos es manual, vía
   exportar/importar JSON — no proponer alternativas salvo pedido
   explícito.
 - Excepción aprobada (2026-11-20): IndexedDB SOLO para las imágenes de las
@@ -498,6 +499,54 @@ Patrones (reutilizar, no inventar variantes):
 - Créditos en Ajustes: licencia MIT de los dibujos del cuerpo y atribución
   a Freepik por la silueta de saltos. Todo recurso de terceros que se
   agregue lleva su crédito ahí.
+
+## Circuitos (2026-12-10)
+- Modelo: un circuito es un ítem más de `routine.exercises` y
+  `session.exercises`, en orden: `{ kind: "circuit", id, name, rounds (1–20),
+  restBetweenRounds (0–600 s), restBetweenSteps (0–120 s), steps: [{ id,
+  exerciseId | null, label, mode: "time" | "reps", seconds, reps, eachSide,
+  weight }] }`; en la sesión además `log: { roundsDone, elapsedSec,
+  completed, startedAt }` (y `pos`/`left` mientras quedó a medias). Un solo
+  nivel de repetición (modelo Garmin / Apple Watch), sin voz.
+- REGLA: todo recorrido de `exercises` que suponga `exerciseId` o `sets` lo
+  salta (`exItems`) o lo trata aparte (`isCircuit`). Los ids del catálogo de
+  una lista salen de `itemExerciseIds` (incluye los pasos). Un paso con
+  `exerciseId` muestra el nombre del catálogo; si ese ejercicio se elimina,
+  pasa a nombre libre con el nombre que tenía.
+- Diseño: fondo `rgba(90,139,238,.12)` + acento `--blue` de 3 px: ÚNICA
+  excepción a "sin tinte de fondo en bloques". Label "CIRCUITO" arriba del
+  nombre (`--fs-xs` 600, mayúscula, `--track`, `--blue-text`). Texto "cada
+  lado" (no "por lado", ni tags ni cadenas con "·"): debajo del valor en la
+  lista, "Cada lado" en el editor, "Lado derecho/izquierdo" en el
+  reproductor. Resumen en una frase: "2 vueltas, 1 min de descanso entre
+  vueltas. Unos 7 min." (3 s por repetición para estimar).
+- Editor del circuito (hoja alta): nombre, vueltas, descansos, pasos con
+  arrastre, "+ Agregar paso" / "+ Descanso"; atajo "Intervalos" (trabajo,
+  descanso, vueltas → un paso y el descanso entre vueltas). "+ Agregar
+  circuito" es la fila fija de arriba del selector. Agregar uno guardado
+  inserta una copia con ids nuevos.
+- Reproductor: pantalla completa; los pasos de TIEMPO avanzan solos, los de
+  REPETICIONES esperan "Listo". El reloj se calcula con `Date.now()` contra el
+  inicio del paso (nunca contando ticks): con la pantalla bloqueada, al volver
+  se pone al día. Wake lock mientras corre. Estado en
+  `active-session.player`; al recargar vuelve en pausa. Mientras está abierto
+  no se ve `#restbar`.
+- Conteo: Series = 1 por vuelta hecha. Volumen = solo pasos de repeticiones
+  con peso, reps × peso × vueltas (× 2 cada lado). Mapa: cada paso con
+  ejercicio suma 1 serie por vuelta a sus principales y 0,5 a los
+  secundarios (cada lado no duplica; nombre libre no suma). Saltos: pasos de
+  repeticiones con un ejercicio que cuenta, reps × vueltas (× 2 cada lado).
+  Sin PRs ni "Última vez". Un circuito sin iniciar no se guarda en el
+  historial. Diff con la rutina por `id` (agregar, quitar, "Actualizar el
+  circuito en la rutina"). La importación valida con `cleanCircuit`.
+
+## Editar ejercicio desde su nombre (2026-12-10)
+- En la sesión en vivo y el editor, tocar el nombre de un ejercicio abre
+  "Editar ejercicio" (el modal del catálogo) / "Ver detalle" (encima, con
+  `ui.detailOverRoutines`; "Atrás" vuelve sin minimizar nada). El toque largo
+  sigue entrando a Organizar. Con series marcadas en la sesión, tipo y
+  unilateral quedan bloqueados; sin marcar, sus series se rehacen con el tipo
+  nuevo; en el editor se ajustan los objetivos (reps ↔ segundos).
 
 ## Guías de ejercicios (2026-11-20)
 - TODO detrás de `settings.exerciseGuides` (Ajustes → "Guías de

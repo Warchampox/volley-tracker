@@ -351,6 +351,40 @@ async function importMedia(media) {
   return n;
 }
 
+// Circuito que llega en un archivo: rondas 1–20, segundos 1–3600, reps
+// 1–500, 40 pasos y nombres libres de 60 caracteres como máximo. null = no sirve.
+function cleanCircuit(c) {
+  if (!isCircuit(c) || !Array.isArray(c.steps)) return null;
+  const clamp = (v, lo, hi, d) => Math.min(hi, Math.max(lo, Math.round(num(v)) || d));
+  const steps = c.steps.slice(0, 40).filter((st) => st && typeof st === "object").map((st) => {
+    const reps = st.mode === "reps";
+    return {
+      id: typeof st.id === "string" ? st.id : uid("stp"),
+      exerciseId: typeof st.exerciseId === "string" && st.exerciseId ? st.exerciseId : null,
+      label: String(st.label ?? "").slice(0, 60),
+      mode: reps ? "reps" : "time",
+      seconds: reps ? null : clamp(st.seconds, 1, 3600, 30),
+      reps: reps ? clamp(st.reps, 1, 500, 10) : null,
+      eachSide: !!st.eachSide,
+      weight: Math.max(0, num(st.weight)),
+    };
+  });
+  if (!steps.length) return null;
+  const out = {
+    kind: "circuit", id: typeof c.id === "string" ? c.id : uid("cir"), name: String(c.name || "Circuito").slice(0, 60),
+    rounds: clamp(c.rounds, 1, 20, 1),
+    restBetweenRounds: Math.min(600, Math.max(0, Math.round(num(c.restBetweenRounds)))),
+    restBetweenSteps: Math.min(120, Math.max(0, Math.round(num(c.restBetweenSteps)))),
+    steps,
+  };
+  if (c.log && typeof c.log === "object") out.log = {
+    roundsDone: Math.min(out.rounds, Math.max(0, Math.round(num(c.log.roundsDone)))),
+    elapsedSec: Math.max(0, Math.round(num(c.log.elapsedSec))), completed: !!c.log.completed, startedAt: c.log.startedAt || null,
+  };
+  return out;
+}
+const cleanItems = (list) => list.map((x) => isCircuit(x) ? cleanCircuit(x) : x).filter(Boolean);
+
 // howTo.steps: arreglo de textos no vacíos, 12 como máximo; si no queda nada, se quita.
 function cleanHowTo(ex) {
   if (!ex || ex.howTo == null) return ex;
@@ -551,7 +585,12 @@ const setVol = (type, s, unilateral) => {
   return num(s.weight) * num(s.reps);
 };
 
+// Volumen de un circuito: solo pasos de repeticiones con peso, reps × peso ×
+// vueltas hechas (× 2 si es cada lado). Con tiempo, 0 (igual que un ejercicio de tiempo).
+const circuitVolume = (c) => c.steps.reduce((a, st) => st.mode === "reps" && num(st.weight) > 0
+  ? a + num(st.reps) * num(st.weight) * num(c.log?.roundsDone) * (st.eachSide ? 2 : 1) : a, 0);
 const sessionVolume = (session, onlyDone) =>
+  session.exercises.filter(isCircuit).reduce((a, c) => a + circuitVolume(c), 0) +
   exItems(session.exercises).reduce((acc, e) => {
     const t = exType(e.exerciseId);
     const uni = exUnilateral(e.exerciseId);
@@ -625,6 +664,10 @@ const countsJumps = (ex) => !!ex && ex.type !== "time" && (ex.countsJumps ?? ex.
 // registrado en sesiones de pesas — los saltos en cancha no se miden.
 function sessionJumps(session, map = exMap()) {
   return session.exercises.reduce((acc, e) => {
+    // Circuito: pasos de repeticiones con un ejercicio que cuenta como saltos,
+    // reps × vueltas hechas (× 2 si es cada lado). Los de tiempo no suman.
+    if (isCircuit(e)) return acc + e.steps.reduce((a, st) => st.mode === "reps" && countsJumps(map[st.exerciseId])
+      ? a + num(st.reps) * num(e.log?.roundsDone) * (st.eachSide ? 2 : 1) : a, 0);
     const ex = map[e.exerciseId];
     if (!countsJumps(ex)) return acc;
     return acc + e.sets.reduce((a, st) => a + (ex.unilateral ? repsL(st) + repsR(st) : num(st.reps)), 0);
@@ -2824,8 +2867,21 @@ function historyListHTML() {
 // sesión y el detalle de sesión del historial; este último pasa
 // withNotes=true para mostrar también las notas (del entrenador, de la
 // sesión y de series puntuales).
+// Fila de un circuito hecho (resumen y detalle de sesión): "CIRCUITO" y el
+// nombre, "2 de 2 vueltas · 6:55"; los pasos aparecen al expandir.
+const circuitDoneRowHTML = (c) => `<details class="vt-row-wrap vt-cir-done">
+    <summary class="vt-row">
+      <span class="vt-row-name"><span class="vt-cir-eyebrow">Circuito</span>${esc(c.name)}</span>
+      <span class="vt-row-value vt-num">${num(c.log?.roundsDone)} de ${c.rounds} vueltas · ${fmtMinSec(num(c.log?.elapsedSec))}</span>
+    </summary>
+    <div class="vt-cir-done-steps">${circuitStepRowsHTML(c)}</div>
+  </details>`;
+
 function doneListHTML(list, prIds, withNotes = false) {
-  return `<div class="vt-rows">${list.map((e, i) => {
+  let k = -1; // índice entre los ejercicios (para la nota del botón ⓘ)
+  return `<div class="vt-rows">${list.map((e) => {
+    if (isCircuit(e)) return circuitDoneRowHTML(e);
+    const i = ++k;
     const setNotes = withNotes ? e.sets.filter((st) => st.note).map((st) => esc(st.note)) : [];
     const notes = !withNotes ? "" : `
       ${e.note ? `<p class="vt-coach-note">${esc(e.note)}</p>` : ""}
@@ -2846,7 +2902,7 @@ function sessionDetailHTML() {
   const s = sessions.find((x) => x.id === ui.sessionDetail);
   const dur = s.durationSec ? durationParts(s.durationSec) : { value: "—", unit: "" };
   const [volValue, volUnit] = fmtVolume(sessionVolume(s, false)).split(" "); // una sesión va siempre en kg
-  const done = exItems(s.exercises).filter((e) => e.sets.length);
+  const done = s.exercises.filter((e) => isCircuit(e) ? num(e.log?.roundsDone) > 0 : e.sets.length);
   return `
     <header class="vt-header">
       <div class="vt-header-brand">
@@ -2858,7 +2914,7 @@ function sessionDetailHTML() {
     ${statStripHTML([
       { label: "Duración", value: dur.value, unit: dur.unit, action: { a: "session-duration-edit", id: s.id } },
       { label: "Volumen", value: volValue, unit: volUnit },
-      { label: "Series", value: done.reduce((a, e) => a + e.sets.length, 0) },
+      { label: "Series", value: done.reduce((a, e) => a + (isCircuit(e) ? num(e.log?.roundsDone) : e.sets.length), 0) },
     ])}
     ${jumpsLineHTML(sessionJumps(s))}
     ${sessionMusclesHTML(s)}
@@ -3023,7 +3079,7 @@ function computeAllPRs() {
   const trackers = {};
   const hits = [];
   [...sessions].reverse().forEach((s) => {
-    s.exercises.forEach((e) => {
+    exItems(s.exercises).forEach((e) => { // los circuitos no generan PRs
       const exId = e.exerciseId;
       const type = exType(exId);
       const uni = exUnilateral(exId);
@@ -3266,6 +3322,21 @@ function muscleSets(sessionList) {
   let unassigned = 0, counted = 0;
   for (const s of sessionList)
     for (const e of s.exercises) {
+      // Circuito: cada paso con ejercicio suma 1 serie por vuelta hecha (cada
+      // lado no duplica); los pasos de nombre libre no suman.
+      if (isCircuit(e)) {
+        const n = num(e.log?.roundsDone);
+        if (!n) continue;
+        for (const st of e.steps) {
+          const sx = map[st.exerciseId];
+          if (!sx || countsJumps(sx)) continue;
+          if (!sx.muscles) { unassigned += n; continue; }
+          counted += n;
+          sx.muscles.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
+          sx.muscles.secondary.forEach((id) => { out[id] = (out[id] || 0) + n * 0.5; });
+        }
+        continue;
+      }
       const ex = map[e.exerciseId];
       if (!ex || countsJumps(ex)) continue;
       const n = e.sets.filter((st) => st.done !== false && getSetType(st) !== "warmup").length;
@@ -3460,7 +3531,7 @@ function featuredIds() {
   const chosen = (settings.featuredExercises || []).filter((id) => map[id]); // ids huérfanos se ignoran
   if (chosen.length) return chosen;
   const counts = {};
-  sessions.forEach((s) => s.exercises.forEach((e) => {
+  sessions.forEach((s) => exItems(s.exercises).forEach((e) => {
     if (e.sets.length && map[e.exerciseId] && map[e.exerciseId].type !== "time")
       counts[e.exerciseId] = (counts[e.exerciseId] || 0) + 1;
   }));
@@ -4647,8 +4718,10 @@ function finishSession() {
   const s = ui.activeSession;
   const total = exItems(s.exercises).reduce((a, e) => a + e.sets.length, 0);
   const done = exItems(s.exercises).reduce((a, e) => a + e.sets.filter((st) => st.done).length, 0);
+  // Cada vuelta completada de un circuito cuenta como 1 serie en "Series".
+  const rounds = s.exercises.filter(isCircuit).reduce((a, c) => a + num(c.log?.roundsDone), 0);
 
-  if (done === 0) {
+  if (done === 0 && rounds === 0) {
     askConfirm("No marcaste ninguna serie. ¿Descartar la sesión completa?", () => {
       ui.activeSession = null;
       persistActiveSession(); // limpia el autoguardado, ya no hay sesión que recuperar
@@ -4713,12 +4786,12 @@ function finishSession() {
 
     // collapsedIdx y scrollY son solo para recuperar la sesión en curso: no
     // van al historial ni al JSON exportado.
-    const { collapsedIdx, scrollY, ...kept } = s;
+    const { collapsedIdx, scrollY, player, ...kept } = s;
     const cleaned = {
       ...kept,
       durationSec,
       exercises: s.exercises
-        .map((e) => isCircuit(e) ? e : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })) // doneAt era solo para la sugerencia de duración
+        .map((e) => isCircuit(e) ? (({ pos, left, ...log }) => ({ ...e, log }))(e.log || CIRCUIT_LOG0()) : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })) // doneAt era solo para la sugerencia de duración
         .filter((e) => isCircuit(e) ? e.log?.roundsDone > 0 : e.sets.length > 0), // un circuito sin iniciar no cuenta
     };
 
@@ -4729,16 +4802,22 @@ function finishSession() {
     if (s.routineId && !practice) {
       const routine = routines.find((r) => r.id === s.routineId);
       if (routine) {
-        const originalIds = new Set(routine.exercises.map((re) => re.exerciseId));
-        const finalIds = new Set(cleaned.exercises.map((e) => e.exerciseId));
+        const originalIds = new Set(routine.exercises.map((re) => isCircuit(re) ? re.id : re.exerciseId));
+        const finalIds = new Set(exItems(cleaned.exercises).map((e) => e.exerciseId));
+        const routineCircuits = new Map(routine.exercises.filter(isCircuit).map((c) => [c.id, c]));
+        const conf = (c) => { const { log, ...rest } = c; return JSON.stringify(rest); };
         const added = [...finalIds].filter((eid) => !originalIds.has(eid))
-          .map((eid) => ({ id: eid, name: map[eid]?.name || "(ejercicio eliminado)" }));
+          .map((eid) => ({ id: eid, name: map[eid]?.name || "(ejercicio eliminado)" }))
+          .concat(cleaned.exercises.filter((c) => isCircuit(c) && !routineCircuits.has(c.id)).map((c) => ({ id: c.id, name: c.name, circuit: c })));
+        // Circuito de la rutina con pasos cambiados durante la sesión: "Actualizar el circuito en la rutina".
+        const changed = s.exercises.filter((c) => isCircuit(c) && routineCircuits.has(c.id) && conf(c) !== conf(routineCircuits.get(c.id)))
+          .map((c) => ({ id: c.id, name: c.name, circuit: c }));
         // "removed" es SOLO lo que se sacó a propósito con el botón de basura
         // durante la sesión (explicitlyRemoved) — no completar un ejercicio
         // (sin tocar ese botón) nunca ofrece "quitarlo" de la rutina.
         const removed = (s.explicitlyRemoved || []).filter((x) => originalIds.has(x.id));
-        if (added.length > 0 || removed.length > 0) {
-          routineDiff = { routineId: routine.id, routineName: routine.name, added, removed };
+        if (added.length > 0 || removed.length > 0 || changed.length > 0) {
+          routineDiff = { routineId: routine.id, routineName: routine.name, added, removed, changed };
         }
       }
     }
@@ -4757,7 +4836,7 @@ function finishSession() {
       volume: sessionVolume(cleaned, false),
       jumps: sessionJumps(cleaned),
       rpe: null, // RPE de sesión (1–10), opcional: se elige en el resumen y se guarda en la sesión
-      setsCount: done,
+      setsCount: done + rounds,
       sessionNumber: sessions.length + (practice ? 1 : 0), // total de sesiones guardadas, contando esta
       prevVolume: prevSame ? sessionVolume(prevSame, false) : null, // null = primera vez con esta rutina
       prHits,
@@ -4882,7 +4961,11 @@ function statStripHTML(items) {
 function groupSetCounts(exerciseLists) {
   const counts = {};
   exerciseLists.forEach((e) => {
-    if (isCircuit(e) || !e.sets.length) return;
+    if (isCircuit(e)) { // cada paso con ejercicio cuenta por su grupo, 1 serie por vuelta hecha
+      e.steps.forEach((st) => { if (st.exerciseId && num(e.log?.roundsDone)) { const g = exGroup(st.exerciseId); counts[g] = (counts[g] || 0) + num(e.log.roundsDone); } });
+      return;
+    }
+    if (!e.sets.length) return;
     const g = exGroup(e.exerciseId);
     counts[g] = (counts[g] || 0) + e.sets.length;
   });
@@ -4978,10 +5061,12 @@ function sessionSummaryHTML() {
   const routineSection = !sum.routineDiff ? "" : section("Cambios en tu rutina", `<div class="vt-rows">
       ${sum.routineDiff.added.map((x) => `<div class="vt-row"><span class="vt-row-name vt-diff-added">+ ${esc(x.name)}</span></div>`).join("")}
       ${sum.routineDiff.removed.map((x) => `<div class="vt-row"><span class="vt-row-name vt-diff-removed">− ${esc(x.name)}</span></div>`).join("")}
+      ${(sum.routineDiff.changed || []).map((x) => `<div class="vt-row"><span class="vt-row-name">${esc(x.name)}<small class="vt-diff-sub">pasos cambiados</small></span></div>`).join("")}
     </div>
     ${sum.routineSynced
       ? `<span class="vt-sum-done">${icon("check", 12)} Rutina actualizada</span>`
-      : `<button class="vt-text-btn" data-a="summary-sync-routine">Actualizar "${esc(sum.routineDiff.routineName)}" con estos cambios</button>`}`);
+      : `<button class="vt-text-btn" data-a="summary-sync-routine">${!sum.routineDiff.added.length && !sum.routineDiff.removed.length
+        ? "Actualizar el circuito en la rutina" : `Actualizar "${esc(sum.routineDiff.routineName)}" con estos cambios`}</button>`}`);
 
   const saveAsRoutineSection = sum.routineId !== null ? "" : section("Sesión libre", sum.savedAsRoutine
     ? `<span class="vt-sum-done">${icon("check", 12)} Guardada como rutina</span>`
@@ -5503,6 +5588,10 @@ function processImportedData(data) {
   // archivos de antes de que existiera `kind` son todos completos).
   const isFull = Array.isArray(data.sessions) && (!data.kind || data.kind === "full");
   if (Array.isArray(data.sessions)) cleanImportedRpe(data.sessions);
+  // Circuitos: se validan (y los que no sirven se descartan) en rutinas, sesiones y guardados.
+  for (const r of [...(Array.isArray(data.routines) ? data.routines : []), ...(Array.isArray(data.sessions) ? data.sessions : [])])
+    if (Array.isArray(r?.exercises)) r.exercises = cleanItems(r.exercises);
+  if (Array.isArray(data.circuits)) data.circuits = data.circuits.map(cleanCircuit).filter(Boolean).map(({ log, ...c }) => c);
   if (Array.isArray(inExercises)) inExercises.forEach((e) => { cleanMuscles(e); cleanHowTo(e); });
   // Si el archivo trae guías (pasos o imágenes) y están apagadas, se encienden
   // solas: a quien recibe la rutina le funciona sin configurar nada.
@@ -5521,7 +5610,7 @@ function processImportedData(data) {
       if (Array.isArray(inExercises) && inExercises.length) { exercises = inExercises; persistExercises(); }
       if (Array.isArray(inGroups) && inGroups.length) { exerciseGroups = inGroups; migrateGroupColors(exerciseGroups); persistGroups(); } // un respaldo viejo trae los colores viejos
       if (data.settings) { settings = Object.assign(settings, data.settings); persistSettings(); }
-      if (Array.isArray(data.circuits)) { circuits = data.circuits.filter(isCircuit); persistCircuits(); }
+      if (Array.isArray(data.circuits)) { circuits = data.circuits; persistCircuits(); }
       askAlert("Respaldo restaurado ✔" + enableGuides());
     }, { label: "Reemplazar datos", danger: true });
     return;
@@ -5577,6 +5666,10 @@ function processImportedData(data) {
       }
       routines.unshift(...added); // las nuevas arriba, en el orden del archivo (Día 1 antes que Día 2)
       persistRoutines();
+    }
+    if (Array.isArray(data.circuits)) { // guardados: por id, sin duplicar
+      for (const c of data.circuits) { const i = circuits.findIndex((x) => x.id === c.id); if (i >= 0) circuits[i] = c; else circuits.push(c); }
+      persistCircuits();
     }
     if (withSessions) {
       const have = new Set(sessions.map((x) => x.id));
@@ -6439,14 +6532,17 @@ document.addEventListener("click", (e) => {
       const diff = ui.sessionSummary?.routineDiff;
       const routine = diff && routines.find((r) => r.id === diff.routineId);
       if (routine) {
+        const strip = (c) => { const { log, ...rest } = deepClone(c); return rest; };
+        (diff.changed || []).forEach((x) => { const i = routine.exercises.findIndex((re) => isCircuit(re) && re.id === x.id); if (i >= 0) routine.exercises[i] = strip(x.circuit); });
         diff.added.forEach((x) => {
+          if (x.circuit) { routine.exercises.push(strip(x.circuit)); return; }
           const t = exType(x.id);
           routine.exercises.push({
             exerciseId: x.id, targetSets: 3, targetReps: 8, targetWeight: 0,
             targetSeconds: t === "time" ? 30 : undefined,
           });
         });
-        routine.exercises = routine.exercises.filter((re) => !diff.removed.some((x) => x.id === re.exerciseId));
+        routine.exercises = routine.exercises.filter((re) => !diff.removed.some((x) => x.id === (isCircuit(re) ? re.id : re.exerciseId)));
         persistRoutines();
         ui.sessionSummary.routineSynced = true;
         render();
@@ -6461,6 +6557,7 @@ document.addEventListener("click", (e) => {
           name: sum.routineName,
           folderId: null,
           exercises: sum.exercisesSnapshot.map((e) => {
+            if (isCircuit(e)) return copyCircuit(e); // misma configuración, sin el registro
             const t = exType(e.exerciseId);
             const lastSet = e.sets[e.sets.length - 1];
             // repsL/repsR caen a num(lastSet.reps) vía fallback cuando el set
