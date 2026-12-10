@@ -1742,3 +1742,14 @@ Entradas nuevas al final. No reescribir lo anterior.
   plantillas independientes, Intervalos 40/20 × 3, Organizar (sin
   superserie), finalizar con un circuito sin iniciar (no se guarda) y
   eliminar del catálogo un ejercicio usado en un paso (queda nombre libre).
+- Fase 3 (reproductor): pantalla completa con "Prepárate" de 5 s, barra
+  segmentada, número grande, "Lado derecho/izquierdo", "Siguiente…",
+  Atrás · Pausa · Saltar y "Listo" de 120 px en los pasos de repeticiones.
+  Los de tiempo avanzan solos; el reloj sale de Date.now() (con la pantalla
+  bloqueada, al volver se ponen al día); pitidos 3-2-1 y tono por paso,
+  vibración y wake lock. Estado en active-session: al recargar vuelve en
+  pausa. ✕ guarda el avance ("Continuar circuito"); al terminar, el bloque
+  se colapsa con "2/2 vueltas · 6:55". La barra de descanso no se muestra.
+- Verificado a 360 px simulando el tiempo (bloqueo de 20 s, pausa, recarga en
+  un paso de tiempo y en uno de reps, salir y continuar, terminar). Falta en
+  el teléfono: el sonido, la vibración y el wake lock de verdad.

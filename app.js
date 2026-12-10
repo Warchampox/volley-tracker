@@ -521,6 +521,8 @@ const PATHS = {
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   more: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
   playFill: '<polygon points="8 5 19 12 8 19 8 5" fill="currentColor"/>',
+  skipBack: '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
+  skipFwd: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
   timer: '<line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="14" x2="15" y2="11"/><circle cx="12" cy="14" r="8"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   link: '<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" y1="12" x2="16" y2="12"/>',
@@ -702,6 +704,8 @@ const itemName = (x, map = exMap()) => isCircuit(x) ? x.name : map[x.exerciseId]
 const stepName = (st, map = exMap()) => (st.exerciseId && map[st.exerciseId]?.name) || st.label || "Paso";
 const isRestStep = (st) => !st.exerciseId && st.label === "Descanso";
 const fmtSecs = (sec) => sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : `${sec} s`;
+// Tiempo real de un circuito: "6:55" (minutos sin cero adelante).
+const fmtMinSec = (sec) => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
 const fmtStepValue = (st) => st.mode === "reps" ? `${num(st.reps)} reps` : fmtSecs(num(st.seconds));
 // Descanso en palabras: "45 s", "1 min", "1:30 min".
 const restWords = (sec) => sec < 60 ? `${sec} s` : sec % 60 ? `${fmtSecs(sec)} min` : `${sec / 60} min`;
@@ -752,7 +756,7 @@ const itemsList = (ctx = itemsCtx()) => ctx === "editor" ? ui.editingRoutine?.ex
 function circuitBlockHTML(c, idx, ctx) {
   const live = ctx === "live";
   const log = c.log || CIRCUIT_LOG0();
-  const doneLine = `${log.roundsDone}/${c.rounds} vueltas · ${fmtClock(log.elapsedSec)}`;
+  const doneLine = `${log.roundsDone}/${c.rounds} vueltas · ${fmtMinSec(log.elapsedSec)}`;
   if (live && ui.collapsedExercises.has(idx)) {
     return `<div class="vt-block vt-circuit ${isAnim("collapse", idx) ? "anim-collapse" : ""}" data-block-idx="${idx}" data-ex-block="${idx}">
       <button type="button" class="vt-collapsed-row" data-a="ex-toggle-collapse" data-ex="${idx}">
@@ -915,6 +919,207 @@ function renameCircuitHTML() {
         <div class="vt-modal-actions"><button class="vt-btn-primary" data-a="rename-circuit-save">Guardar</button></div>
       </div>
     </div>`;
+}
+
+/* ------------------------------ Reproductor de circuitos ------------------------------
+   Pantalla completa sobre la sesión. Los pasos de TIEMPO avanzan solos; los de
+   REPETICIONES esperan "Listo". El reloj se calcula siempre con Date.now()
+   contra el inicio del paso (nunca contando ticks): si el teléfono bloquea la
+   pantalla, al volver se avanza lo que corresponda. Estado en
+   ui.activeSession.player = {idx, pos, stepStart, paused, pausedLeft,
+   openedAt, done} — viaja en active-session; al recargar vuelve en pausa. */
+const PREP_SECONDS = 5;
+
+// Secuencia expandida: "Prepárate", cada lado como dos pasos, descanso entre
+// pasos (no tras el último de la vuelta) y entre vueltas (no tras la última).
+function circuitSequence(c) {
+  const seq = [{ kind: "prep", name: "Prepárate", mode: "time", seconds: PREP_SECONDS }];
+  for (let r = 1; r <= c.rounds; r++) {
+    c.steps.forEach((st, i) => {
+      const base = { kind: isRestStep(st) ? "rest" : "step", name: stepName(st), mode: st.mode === "reps" ? "reps" : "time",
+        seconds: Math.max(1, num(st.seconds)), reps: num(st.reps), round: r };
+      if (st.eachSide) seq.push({ ...base, side: "derecho" }, { ...base, side: "izquierdo" });
+      else seq.push(base);
+      if (i < c.steps.length - 1 && num(c.restBetweenSteps) > 0)
+        seq.push({ kind: "rest", name: "Descanso", mode: "time", seconds: num(c.restBetweenSteps), round: r });
+    });
+    seq[seq.length - 1].endsRound = true; // la vuelta cuenta como hecha al terminar este paso
+    if (r < c.rounds && num(c.restBetweenRounds) > 0)
+      seq.push({ kind: "rest", name: "Descanso", mode: "time", seconds: num(c.restBetweenRounds), round: r });
+  }
+  return seq;
+}
+const roundsBefore = (seq, pos) => seq.slice(0, pos).filter((x) => x.endsRound).length;
+const playerCircuit = () => { const p = ui.activeSession?.player; return p ? ui.activeSession.exercises[p.idx] : null; };
+// Milisegundos que le quedan al paso de tiempo actual.
+function playerLeftMs(p, step) {
+  if (step.mode !== "time") return null;
+  return p.paused ? p.pausedLeft : step.seconds * 1000 - (Date.now() - p.stepStart);
+}
+
+function openPlayer(idx) {
+  const c = ui.activeSession.exercises[idx];
+  if (!isCircuit(c) || !c.steps.length) return;
+  c.log ||= CIRCUIT_LOG0();
+  c.log.startedAt ||= new Date().toISOString();
+  const seq = circuitSequence(c);
+  const pos = Math.min(num(c.log.pos), seq.length - 1);
+  const step = seq[pos];
+  // Continuar: el paso donde quedó, con el tiempo que le quedaba.
+  const left = num(c.log.left) > 0 && step.mode === "time" ? Math.min(c.log.left, step.seconds * 1000) : step.seconds * 1000;
+  ui.activeSession.player = { idx, pos, stepStart: Date.now() - (step.seconds * 1000 - left), paused: false, pausedLeft: null, openedAt: Date.now(), done: false };
+  stopRest();
+  stepStarted(step, true);
+  render();
+}
+
+// Al empezar un paso: tono (más grave en descansos), vibración y vueltas hechas.
+function stepStarted(step, first) {
+  const c = playerCircuit(), p = ui.activeSession.player;
+  c.log.roundsDone = roundsBefore(circuitSequence(c), p.pos);
+  if (!first || step.kind !== "prep") blip(step.kind === "rest" ? 520 : 880, 0.18);
+  if (settings.vibrate) navigator.vibrate?.(30);
+  playerBeepSecond = null;
+  persistActiveSession();
+}
+
+function playerGo(pos) {
+  const p = ui.activeSession.player, c = playerCircuit();
+  const seq = circuitSequence(c);
+  if (pos >= seq.length) { finishPlayer(); return; }
+  p.pos = Math.max(0, pos);
+  p.stepStart = Date.now();
+  if (p.paused) p.pausedLeft = seq[p.pos].seconds * 1000;
+  stepStarted(seq[p.pos]);
+  render();
+}
+
+function finishPlayer() {
+  const p = ui.activeSession.player, c = playerCircuit();
+  c.log.roundsDone = c.rounds;
+  c.log.completed = true;
+  c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + (Date.now() - p.openedAt) / 1000);
+  delete c.log.pos; delete c.log.left;
+  p.done = true;
+  beep();
+  if (settings.vibrate) navigator.vibrate?.([30, 60, 30]);
+  releaseWakeLock();
+  persistActiveSession();
+  render();
+}
+
+// Cerrar: desde "Circuito completo" (queda colapsado) o desde la ✕ (el avance queda guardado).
+function closePlayer() {
+  const p = ui.activeSession.player, c = playerCircuit();
+  if (!p.done) {
+    const seq = circuitSequence(c);
+    c.log.pos = p.pos;
+    c.log.left = playerLeftMs(p, seq[p.pos]) ?? 0;
+    c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + (Date.now() - p.openedAt) / 1000);
+  } else ui.collapsedExercises.add(p.idx);
+  delete ui.activeSession.player;
+  releaseWakeLock();
+  persistActiveSession();
+  render();
+}
+
+// Pasos de tiempo que ya terminaron (con la pantalla bloqueada o la app en
+// segundo plano): avanza hasta el estado actual, encadenando los finales.
+function playerCatchUp() {
+  const p = ui.activeSession?.player;
+  if (!p || p.paused || p.done) return false;
+  const seq = circuitSequence(playerCircuit());
+  let moved = false;
+  while (p.pos < seq.length && seq[p.pos].mode === "time") {
+    const end = p.stepStart + seq[p.pos].seconds * 1000;
+    if (Date.now() < end) break;
+    p.pos++; p.stepStart = end; moved = true;
+  }
+  if (p.pos >= seq.length) { finishPlayer(); return true; }
+  if (moved) { stepStarted(seq[p.pos]); render(); }
+  return moved;
+}
+
+let playerTimer = null;
+let playerBeepSecond = null;
+// Llamado al final de cada render: arranca o corta el tick y el wake lock.
+function syncPlayer() {
+  const p = ui.activeSession?.player;
+  const running = !!p && !p.done && !p.paused;
+  if (p && !p.done && !playerTimer) playerTimer = setInterval(playerTick, 250);
+  if ((!p || p.done) && playerTimer) { clearInterval(playerTimer); playerTimer = null; }
+  if (running) requestWakeLock(); else releaseWakeLock();
+}
+function playerTick() {
+  const p = ui.activeSession?.player;
+  if (!p || p.done || p.paused) return;
+  if (playerCatchUp()) return;
+  const step = circuitSequence(playerCircuit())[p.pos];
+  if (step.mode !== "time") return;
+  const left = playerLeftMs(p, step);
+  const secs = Math.max(0, Math.ceil(left / 1000));
+  const big = document.getElementById("pl-big"), bar = document.getElementById("pl-bar");
+  if (big) big.textContent = fmtBigSecs(secs);
+  if (bar) bar.style.width = `${Math.min(100, 100 * (1 - left / (step.seconds * 1000)))}%`;
+  if (secs >= 1 && secs <= 3 && secs !== playerBeepSecond) { playerBeepSecond = secs; blip(660, 0.08); }
+  // Para recargar en el mismo punto: el tiempo que queda, cada ~2 s.
+  if (Date.now() - (p.savedAt || 0) > 2000) { p.leftSnapshot = left; p.savedAt = Date.now(); persistActiveSession(); }
+}
+const fmtBigSecs = (sec) => sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : String(sec);
+
+// Pantalla encendida mientras corre (no en pausa). Sin la API, no pasa nada.
+let wakeLock = null;
+async function requestWakeLock() {
+  if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } catch { wakeLock = null; }
+}
+function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !ui.activeSession?.player) return;
+  playerCatchUp();
+  syncPlayer(); // vuelve a pedir el wake lock
+});
+
+function playerHTML() {
+  const p = ui.activeSession.player, c = playerCircuit();
+  if (!c) return "";
+  if (p.done) return `<div class="vt-player vt-pl-fin" role="dialog" aria-label="Circuito completo">
+      <div class="vt-pl-now">
+        <p class="vt-pl-lbl">Circuito completo</p>
+        <p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>
+        <p class="vt-pl-finline">vueltas · ${fmtMinSec(c.log.elapsedSec)} min</p>
+      </div>
+      <button class="vt-cir-cta" data-a="player-close">Volver a la sesión</button>
+    </div>`;
+  const seq = circuitSequence(c), step = seq[p.pos];
+  const nextStep = seq.slice(p.pos + 1)[0];
+  const left = playerLeftMs(p, step);
+  const label = step.kind === "prep" ? "Empieza en" : step.kind === "rest" ? "Descanso" : step.mode === "time" ? "Tiempo" : "Repeticiones";
+  const segs = seq.slice(1).map((x, j) => `<i class="${j + 1 < p.pos ? "is-done" : j + 1 === p.pos ? "is-now" : ""}"></i>`).join("");
+  const time = step.mode === "time";
+  return `<div class="vt-player" role="dialog" aria-label="Circuito: ${esc(c.name)}">
+    <div class="vt-pl-top">
+      <span class="vt-num">${step.kind === "prep" ? esc(c.name) : `Vuelta ${step.round} de ${c.rounds}`}</span>
+      <button class="vt-pl-x" data-a="player-exit" aria-label="Salir del circuito">${icon("x", 22)}</button>
+    </div>
+    <div class="vt-pl-segs" aria-hidden="true">${segs}</div>
+    <div class="vt-pl-now" aria-live="polite">
+      <p class="vt-pl-lbl">${label}</p>
+      <h2 class="vt-pl-name">${esc(step.name)}</h2>
+      ${step.side ? `<p class="vt-pl-side">Lado ${step.side}</p>` : ""}
+      ${time
+        ? `<p class="vt-pl-big" id="pl-big">${fmtBigSecs(Math.max(0, Math.ceil(left / 1000)))}</p>
+           <div class="vt-pl-bar"><b id="pl-bar" style="width:${Math.min(100, 100 * (1 - left / (step.seconds * 1000)))}%"></b></div>`
+        : `<p class="vt-pl-big">${step.reps}</p><p class="vt-pl-hint">repeticiones</p>`}
+    </div>
+    <p class="vt-pl-next">Siguiente: <b>${nextStep ? esc(nextStep.name) + (nextStep.side ? `, lado ${nextStep.side}` : "") : "Fin del circuito"}</b></p>
+    ${time ? "" : `<button class="vt-pl-listo" data-a="player-next">Listo</button>`}
+    <div class="vt-pl-ctrl">
+      <button data-a="player-prev" ${p.pos === 0 ? "disabled" : ""}>${icon("skipBack", 18)} Atrás</button>
+      <button data-a="player-pause" ${time ? "" : "disabled"}>${p.paused ? `${icon("playFill", 18)} Seguir` : `${icon("pause", 18)} Pausa`}</button>
+      <button data-a="player-next">Saltar ${icon("skipFwd", 18)}</button>
+    </div>
+  </div>`;
 }
 
 /* ------------------------- Modo "Organizar ejercicios" --------------------------- */
@@ -1199,7 +1404,7 @@ function tickRest() {
 function updateRestBar() {
   const el = document.getElementById("restbar");
   if (!el) return;
-  if (!rest && !restEnding) { el.className = "is-hidden"; el.innerHTML = ""; return; }
+  if ((!rest && !restEnding) || ui.activeSession?.player) { el.className = "is-hidden"; el.innerHTML = ""; return; }
   const leftMs = rest ? Math.max(0, rest.ends - Date.now()) : 0;
   const left = Math.ceil(leftMs / 1000);
   const pct = rest ? Math.max(0, Math.min(100, (leftMs / (rest.total * 1000)) * 100)) : 0;
@@ -1299,6 +1504,11 @@ function beep() {
   withAudio((t) => tone(t, 1.1, [[247, "sawtooth"], [311, "sawtooth"], [494, "square"], [622, "square"]], 0.95));
 }
 
+// Pitido corto del reproductor de circuitos (3-2-1 y comienzo de cada paso).
+function blip(freq = 880, dur = 0.12) {
+  withAudio((t) => tone(t, dur, [[freq, "square"]], 0.5));
+}
+
 /* --------------------------------- Render raíz ---------------------------------- */
 
 const $app = document.getElementById("app");
@@ -1386,6 +1596,7 @@ function render() {
     ${ui.picker && ui.picker !== "circuit-step" ? pickerHTML() : ""}
     ${ui.exerciseModal ? exerciseModalHTML() : ""}
     ${ui.exerciseModal && ui.muscleSheet ? muscleSheetHTML() : ""}
+    ${ui.activeSession?.player && ui.tab === "rutinas" ? playerHTML() : ""}
     ${ui.sessionSummary ? sessionSummaryHTML() : ""}
     ${ui.durationDialog ? durationDialogHTML() : ""}
     ${ui.tutorialOffer ? tutorialOfferHTML() : ""}
@@ -1417,6 +1628,7 @@ function render() {
   if (ui.activeSession) persistActiveSession();
   tutorialSync();
   if (settings.exerciseGuides) hydrateMedia();
+  syncPlayer();
 }
 
 /* ---------------------------------- Animaciones ----------------------------------
@@ -6494,6 +6706,22 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "cir-close": ui.circuitSheet = null; render(); break;
+    case "circuit-play": openPlayer(+id); break;
+    case "player-next": playerGo(ui.activeSession.player.pos + 1); break;
+    case "player-prev": playerGo(ui.activeSession.player.pos - 1); break;
+    case "player-pause": {
+      const p = ui.activeSession.player, step = circuitSequence(playerCircuit())[p.pos];
+      if (step.mode !== "time") break;
+      if (!p.paused) { p.pausedLeft = playerLeftMs(p, step); p.paused = true; }
+      else { p.stepStart = Date.now() - (step.seconds * 1000 - p.pausedLeft); p.paused = false; p.pausedLeft = null; }
+      persistActiveSession();
+      render();
+      break;
+    }
+    case "player-exit":
+      askConfirm("¿Salir del circuito? El avance queda guardado", closePlayer, { label: "Salir" });
+      break;
+    case "player-close": closePlayer(); break;
     case "cir-backdrop": { // tocar afuera: en un paso vuelve al circuito; en el circuito, es "Listo"
       const cs = ui.circuitSheet;
       if (cs.view === "step") { cs.view = "main"; render(); }
@@ -7297,6 +7525,13 @@ window.addEventListener("scroll", () => {
     ui.collapsedExercises = new Set((savedActiveSession.collapsedIdx || [])
       .filter((i) => Number.isInteger(i) && i < savedActiveSession.exercises.length));
     restoreScrollY = savedActiveSession.scrollY || 0;
+    const pl = savedActiveSession.player;
+    if (pl && !pl.done) {
+      const c = savedActiveSession.exercises[pl.idx];
+      const step = isCircuit(c) ? circuitSequence(c)[pl.pos] : null;
+      if (!step) delete savedActiveSession.player;
+      else if (!pl.paused) { pl.paused = true; pl.pausedLeft = step.mode === "time" ? Math.max(1000, num(pl.leftSnapshot) || step.seconds * 1000) : null; }
+    }
     if (savedActiveSession.runningTimerInfo) {
       const info = savedActiveSession.runningTimerInfo;
       const st = savedActiveSession.exercises[info.exIdx]?.sets?.[info.setIdx];
