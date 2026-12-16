@@ -427,6 +427,7 @@ function persistActiveSession() {
       ? { exIdx: runningTimer.exIdx, setIdx: runningTimer.setIdx, startedAt: runningTimer.startedAt }
       : null;
     ui.activeSession.collapsedIdx = [...ui.collapsedExercises];
+    ui.activeSession.restInfo = rest ? { ends: rest.ends, total: rest.total } : null;
     save("active-session", ui.activeSession);
   } else {
     remove("active-session");
@@ -852,7 +853,7 @@ const itemsList = (ctx = itemsCtx()) => ctx === "editor" ? ui.editingRoutine?.ex
 function circuitBlockHTML(c, idx, ctx) {
   const live = ctx === "live";
   const log = c.log || CIRCUIT_LOG0();
-  const doneLine = `${log.roundsDone}/${c.rounds} vueltas · ${fmtMinSec(log.elapsedSec)}`;
+  const doneLine = `${log.roundsDone} de ${c.rounds} vueltas en ${fmtMinSec(log.elapsedSec)}`;
   if (live && ui.collapsedExercises.has(idx)) {
     return `<div class="vt-block vt-circuit ${isAnim("collapse", idx) ? "anim-collapse" : ""}" data-block-idx="${idx}" data-ex-block="${idx}">
       <button type="button" class="vt-collapsed-row" data-a="ex-toggle-collapse" data-ex="${idx}">
@@ -915,7 +916,7 @@ function circuitSheetHTML() {
   } else if (cs.view === "step") {
     const st = cs.draft.steps[cs.stepIdx];
     const time = st.mode !== "reps";
-    body = head("Paso", `<button class="vt-text-btn vt-cir-done" data-a="cir-step-back">Listo</button>`)
+    body = head("Paso", `<button class="vt-text-btn vt-cir-listo" data-a="cir-step-back">Listo</button>`)
       + `<div class="vt-modal-body vt-cir-body">
         <div class="vt-cir-field"><span>Ejercicio</span>
           <button class="vt-text-btn vt-howto-link" data-a="cir-step-pick">${st.exerciseId ? esc(exName(st.exerciseId)) : "Elegir del catálogo"}</button></div>
@@ -934,7 +935,7 @@ function circuitSheetHTML() {
       </div>`;
   } else {
     const c = cs.draft;
-    body = head("Circuito", `<button class="vt-text-btn vt-cir-done" data-a="cir-done">Listo</button>`)
+    body = head("Circuito", `<button class="vt-text-btn vt-cir-listo" data-a="cir-done">Listo</button>`)
       + `<div class="vt-modal-body vt-cir-body">
         <label class="vt-cir-field vt-cir-field-col"><span>Nombre</span>
           <input type="text" class="vt-input" data-i="cir-name" maxlength="60" value="${esc(c.name)}" autocomplete="off"></label>
@@ -1228,7 +1229,7 @@ function playerHTML() {
       <div class="vt-pl-now">
         <p class="vt-pl-lbl">Circuito completo</p>
         <p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>
-        <p class="vt-pl-finline">vueltas · ${fmtMinSec(c.log.elapsedSec)} min</p>
+        <p class="vt-pl-finline">vueltas en ${fmtMinSec(c.log.elapsedSec)} min</p>
       </div>
       <button class="vt-cir-cta" data-a="player-close">Volver a la sesión</button>
     </div>`;
@@ -1927,6 +1928,11 @@ function setupDialogs(wasOpen, prevFocusKey) {
   target?.focus({ preventScroll: true });
 }
 
+// Elementos con role="button" que no son <button> (el bloque del circuito en el editor): Enter y Espacio los activan.
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); }
+});
+
 document.addEventListener("keydown", (e) => {
   const top = topDialog();
   if (!top) return;
@@ -1994,7 +2000,7 @@ function endSheetDrag() {
     d.panel.style.transform = "translateY(100%)";
     setTimeout(() => d.backdrop.click(), 180);
   } else {
-    d.panel.style.transition = reduce ? "" : "transform 250ms cubic-bezier(.2, .8, .2, 1)";
+    d.panel.style.transition = reduce ? "" : "transform 250ms var(--ease)";
     d.panel.style.transform = "";
   }
 }
@@ -2674,7 +2680,7 @@ function trainActiveHTML() {
                     data-i="ex-rest" data-ex="${exIdx}" aria-label="Descanso en segundos"
                     autocomplete="off" autocorrect="off" spellcheck="false" name="f_exrest_${exIdx}"><span aria-hidden="true">s</span></label>
                 </span>
-                <button class="vt-btn-ghost" data-a="session-note-toggle" data-ex="${exIdx}" aria-label="Nota del ejercicio" aria-expanded="${ui.openExNotes.has(exIdx)}" style="${e.sessionNote ? "color:var(--amber)" : ""}">${icon("note", 15)}</button>
+                <button class="vt-btn-ghost ${e.sessionNote ? "has-note" : ""}" data-a="session-note-toggle" data-ex="${exIdx}" aria-label="Nota del ejercicio${e.sessionNote ? " (tiene nota)" : ""}" aria-expanded="${ui.openExNotes.has(exIdx)}" aria-pressed="${!!e.sessionNote}">${icon("note", 15)}</button>
                 <button class="vt-btn-ghost" data-a="ex-toggle-collapse" data-ex="${exIdx}" aria-label="Colapsar ejercicio">${icon("chevUp", 16)}</button>
               </div>
             </div>
@@ -2978,7 +2984,7 @@ function historyListHTML() {
 const circuitDoneRowHTML = (c) => `<details class="vt-row-wrap vt-cir-done">
     <summary class="vt-row">
       <span class="vt-row-name"><span class="vt-cir-eyebrow">Circuito</span>${esc(c.name)}</span>
-      <span class="vt-row-value vt-num">${num(c.log?.roundsDone)} de ${c.rounds} vueltas · ${fmtMinSec(num(c.log?.elapsedSec))}</span>
+      <span class="vt-row-value vt-num">${num(c.log?.roundsDone)} de ${c.rounds} vueltas en ${fmtMinSec(num(c.log?.elapsedSec))}</span>
     </summary>
     <div class="vt-cir-done-steps">${circuitStepRowsHTML(c)}</div>
   </details>`;
@@ -3998,7 +4004,7 @@ function loadSectionHTML() {
 // yMin > 0 solo lo usa el gráfico de peso máx. del detalle de ejercicio: ahí
 // partir en 0 aplastaba la curva contra el techo.
 function chartScales(yFormat, yMin = 0) {
-  const tick = { color: cssVar("--text-dim"), font: { family: cssVar("--font"), size: 10 } };
+  const tick = { color: cssVar("--text-dim"), font: { family: cssVar("--font"), size: parseInt(cssVar("--fs-xs"), 10) || 11 } };
   return {
     // align "inner": la primera y la última fecha se alinean hacia adentro (si no, la última se corta a 360px).
     x: { grid: { display: false }, border: { display: false }, ticks: { ...tick, maxRotation: 0, autoSkipPadding: 8, align: "inner" } },
@@ -4106,7 +4112,7 @@ function mountChart(animate = true) {
     data: { labels, datasets },
     options: {
       plugins: {
-        legend: { display: splitBySide, labels: { color: cssVar("--text-dim"), boxWidth: 10, boxHeight: 10, font: { family: cssVar("--font"), size: 10 } } },
+        legend: { display: splitBySide, labels: { color: cssVar("--text-dim"), boxWidth: 10, boxHeight: 10, font: { family: cssVar("--font"), size: parseInt(cssVar("--fs-xs"), 10) || 11 } } },
         tooltip: { callbacks: { label: (c) => `${c.dataset.label ? c.dataset.label + ": " : ""}${yFormat(c.parsed.y)}` } },
       },
       scales: chartScales(yFormat, yMin),
@@ -4489,7 +4495,7 @@ function pickerHTML() {
 
 function pickerChipsHTML() {
   const chip = (g, label, color) => `<button class="vt-chip ${ui.pickerGroup === g ? "is-active" : ""}" data-a="picker-group" data-group="${esc(g ?? "")}" aria-pressed="${ui.pickerGroup === g}">
-    ${color ? `<span class="vt-dotgroup" style="background:${color}"></span>` : ""}${esc(label)}</button>`;
+    ${isSafeColor(color) ? `<span class="vt-dotgroup" style="background:${color}"></span>` : ""}${esc(label)}</button>`;
   return chip(null, "Todos") + exerciseGroups.map((g) => chip(g.name, g.name, g.color)).join("");
 }
 
@@ -4928,7 +4934,7 @@ function finishSession() {
     // collapsedIdx y scrollY son solo para recuperar la sesión en curso: no
     // van al historial ni al JSON exportado.
     // runningTimerInfo y explicitlyRemoved tampoco: son del autoguardado y del diff.
-    const { collapsedIdx, scrollY, player, runningTimerInfo, explicitlyRemoved, ...kept } = s;
+    const { collapsedIdx, scrollY, player, runningTimerInfo, explicitlyRemoved, restInfo, ...kept } = s;
     // Sesión libre con el nombre borrado: "Sesión libre <fecha>" (también para "Guardar como rutina").
     if (kept.routineId === null && !String(kept.routineName || "").trim()) kept.routineName = `Sesión libre ${fmtDateShort(new Date(s.date))}`;
     const mapped = s.exercises
@@ -5267,7 +5273,8 @@ function sessionSummaryHTML() {
 // nueva. Dos variantes: "session" (resumen de fin de sesión) y "pr" (un PR
 // puntual desde Progreso). Usa la fuente del sistema, igual que la app (sin
 // fuentes web que esperar); la jerarquía va en peso y tamaño.
-const SHARE_FONT = "system-ui, -apple-system, Roboto, sans-serif";
+// La fuente de la app (--font), leída al dibujar.
+const shareFont = () => cssVar("--font") || "system-ui, -apple-system, Roboto, sans-serif";
 
 const SHARE_W = 1080, SHARE_H = 1350;
 
@@ -5277,7 +5284,7 @@ function svgIconImage(pathsD, color, size) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${pathsD}</svg>`;
   const img = new Image();
   const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  return new Promise((resolve) => { img.onload = () => resolve(img); img.src = url; });
+  return new Promise((resolve) => { img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = url; }); // sin ícono, "Compartir" no se cuelga
 }
 
 // Dibuja `text` alineado según `align`, encogiendo el tamaño de fuente hasta
@@ -5299,26 +5306,26 @@ async function drawSessionShareCard(ctx, sum) {
 
   ctx.textAlign = "left";
   ctx.fillStyle = cssVar("--text-dim");
-  ctx.font = `600 30px ${SHARE_FONT}`;
+  ctx.font = `600 30px ${shareFont()}`;
   ctx.fillText(fmtDate(sum.date).toUpperCase(), 64, 290);
 
   ctx.fillStyle = cssVar("--text");
-  fitText(ctx, sum.routineName, 64, 400, SHARE_W - 128, 88, 700, SHARE_FONT);
+  fitText(ctx, sum.routineName, 64, 400, SHARE_W - 128, 88, 700, shareFont());
 
   const stats = [
     { label: "DURACIÓN", value: fmtDurationMin(sum.durationSec) },
-    { label: "VOLUMEN", value: `${Math.round(sum.volume).toLocaleString("es-CL")} kg` },
+    sum.volume > 0 && { label: "VOLUMEN", value: `${Math.round(sum.volume).toLocaleString("es-CL")} kg` }, // sin volumen, sin "0 kg"
     { label: "SERIES", value: String(sum.setsCount) },
-  ];
-  const colW = (SHARE_W - 128) / 3;
+  ].filter(Boolean);
+  const colW = (SHARE_W - 128) / stats.length;
   stats.forEach((s, i) => {
     const x = 64 + i * colW;
     ctx.textAlign = "left";
     ctx.fillStyle = cssVar("--text-dim");
-    ctx.font = `600 24px ${SHARE_FONT}`;
+    ctx.font = `600 24px ${shareFont()}`;
     ctx.fillText(s.label, x, 530);
     ctx.fillStyle = cssVar("--text");
-    ctx.font = `600 54px ${SHARE_FONT}`;
+    ctx.font = `600 54px ${shareFont()}`;
     ctx.fillText(s.value, x, 595);
   });
 
@@ -5328,15 +5335,15 @@ async function drawSessionShareCard(ctx, sum) {
   const prs = (sum.prHits || []).slice(0, 3);
   if (prs.length) {
     ctx.fillStyle = cssVar("--text-dim");
-    ctx.font = `600 28px ${SHARE_FONT}`;
+    ctx.font = `600 28px ${shareFont()}`;
     ctx.fillText("PRs DE HOY", 64, 720);
     let y = 790;
     prs.forEach((hit) => {
       if (trophyImg) ctx.drawImage(trophyImg, 64, y - 34, 40, 40);
       ctx.fillStyle = cssVar("--amber");
-      fitText(ctx, hit.exerciseName, 122, y, SHARE_W - 122 - 260, 42, 700, SHARE_FONT);
+      fitText(ctx, hit.exerciseName, 122, y, SHARE_W - 122 - 260, 42, 700, shareFont());
       ctx.textAlign = "right";
-      ctx.font = `600 34px ${SHARE_FONT}`;
+      ctx.font = `600 34px ${shareFont()}`;
       ctx.fillStyle = cssVar("--text");
       ctx.fillText(fmtSet(hit.type, hit, exUnilateral(hit.exerciseId)), SHARE_W - 64, y);
       y += 72;
@@ -5345,7 +5352,7 @@ async function drawSessionShareCard(ctx, sum) {
 
   ctx.textAlign = "center";
   ctx.fillStyle = cssVar("--text-dim");
-  ctx.font = `600 26px ${SHARE_FONT}`;
+  ctx.font = `600 26px ${shareFont()}`;
   ctx.fillText("ENTRENADO CON VB PREP", SHARE_W / 2, SHARE_H - 60);
 }
 
@@ -5355,20 +5362,20 @@ async function drawPRShareCard(ctx, p) {
 
   ctx.textAlign = "center";
   ctx.fillStyle = cssVar("--amber");
-  ctx.font = `700 40px ${SHARE_FONT}`;
+  ctx.font = `700 40px ${shareFont()}`;
   ctx.fillText("NUEVO PR", SHARE_W / 2, 570);
 
   ctx.fillStyle = cssVar("--text");
-  fitText(ctx, p.exerciseName, SHARE_W / 2, 680, SHARE_W - 160, 72, 700, SHARE_FONT, "center");
+  fitText(ctx, p.exerciseName, SHARE_W / 2, 680, SHARE_W - 160, 72, 700, shareFont(), "center");
 
-  ctx.font = `700 150px ${SHARE_FONT}`;
+  ctx.font = `700 150px ${shareFont()}`;
   ctx.fillText(fmtPRValue(p), SHARE_W / 2, 900);
 
   ctx.fillStyle = cssVar("--text-dim");
-  ctx.font = `600 32px ${SHARE_FONT}`;
+  ctx.font = `600 32px ${shareFont()}`;
   ctx.fillText(fmtDate(p.date), SHARE_W / 2, 970);
 
-  ctx.font = `600 26px ${SHARE_FONT}`;
+  ctx.font = `600 26px ${shareFont()}`;
   ctx.fillText("ENTRENADO CON VB PREP", SHARE_W / 2, SHARE_H - 60);
 }
 
@@ -5393,8 +5400,8 @@ async function buildShareBlob(kind, data) {
   if (logo) ctx.drawImage(logo, 64, 64, Math.round(160 * logo.naturalWidth / logo.naturalHeight), 160);
   else {
     ctx.textAlign = "left";
-    ctx.fillStyle = cssVar("--blue");
-    ctx.font = `800 46px ${SHARE_FONT}`;
+    ctx.fillStyle = cssVar("--blue-text");
+    ctx.font = `800 46px ${shareFont()}`;
     ctx.fillText("VB Prep", 64, 110);
   }
 
@@ -5422,7 +5429,7 @@ async function shareImage(kind, data, filename, shareTitle) {
   a.href = URL.createObjectURL(blob);
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000); // revocar al tiro puede cortar la descarga
 }
 
 /* --------------------------------- Export / Import -------------------------------- */
@@ -5480,7 +5487,7 @@ async function deliverJSONFile(data, name, title, tryShare) {
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000); // revocar al tiro puede cortar la descarga
   return true;
 }
 
@@ -6074,7 +6081,7 @@ function endPinch(e) {
   suppressClickUntil = Date.now() + 300; // soltar los dedos no debe tocar lo que quedó debajo
   const clear = () => { layer.style.transition = layer.style.transform = layer.style.transformOrigin = layer.style.willChange = ""; };
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) { clear(); return; }
-  layer.style.transition = "transform 250ms cubic-bezier(.2, .8, .2, 1)";
+  layer.style.transition = "transform 250ms var(--ease)";
   layer.style.transform = "translate(0, 0) scale(1)";
   layer.addEventListener("transitionend", clear, { once: true });
   setTimeout(clear, 300); // por si transitionend no llega (ya estaba en escala 1)
@@ -6125,7 +6132,7 @@ function tabSwipePreview(d, side) {
 
 function placeTabSwipe(d, dx, animate) {
   const main = $app.querySelector(".vt-content:not(.vt-tab-preview)");
-  const t = animate ? `transform ${animate}ms cubic-bezier(.2, .8, .2, 1)` : "none";
+  const t = animate ? `transform ${animate}ms var(--ease)` : "none";
   main.style.transition = t;
   main.style.transform = `translateX(${dx}px)`;
   if (d.preview) {
@@ -7639,8 +7646,9 @@ const sessionHasUnsavedProgress = () =>
   !!(ui.activeSession && ui.activeSession.exercises.some((x) => isCircuit(x) ? x.log?.roundsDone > 0 : x.sets.some((st) => st.done)));
 
 // Aviso si intenta cerrar la pestaña con una sesión sin guardar.
+let reloadingForUpdate = false; // al aplicar una actualización: no mostrar el diálogo nativo
 window.addEventListener("beforeunload", (e) => {
-  if (sessionHasUnsavedProgress()) {
+  if (!reloadingForUpdate && sessionHasUnsavedProgress()) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -7931,6 +7939,9 @@ window.addEventListener("scroll", () => {
       // que set-timer al arrancar): sigue contando desde ahí, no desde cero.
       if (st) runningTimer = { exIdx: info.exIdx, setIdx: info.setIdx, startedAt: num(info.startedAt) || Date.now(), baseValue: 0 }; // como arranca set-timer
     }
+    // Descanso que seguía corriendo: se rearma si todavía no venció.
+    const ri = savedActiveSession.restInfo;
+    if (ri && num(ri.ends) > Date.now()) { rest = { ends: num(ri.ends), total: num(ri.total) || 1, timer: setInterval(tickRest, 250) }; }
     showRecoveredToast();
   }
 }
@@ -7980,17 +7991,20 @@ function showUpdateToast() {
 
 function applyUpdate() {
   const reload = () => {
+    reloadingForUpdate = true;
     const waiting = swRegistration?.waiting;
     if (!waiting) { location.reload(); return; }
     navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
     waiting.postMessage("SKIP_WAITING");
   };
-  if (sessionHasUnsavedProgress()) {
-    askConfirm("Actualizar la app ahora perderá el progreso no guardado de la sesión en curso. ¿Continuar?", reload, { label: "Actualizar ahora" });
-  } else {
-    reload();
-  }
+  // La sesión en curso se autoguarda y se recupera al volver: no hace falta preguntar.
+  if (ui.activeSession) showPillToast("La sesión en curso se recupera al volver");
+  reload();
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") swRegistration?.update().catch(() => {});
+});
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

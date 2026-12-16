@@ -1822,3 +1822,29 @@ Entradas nuevas al final. No reescribir lo anterior.
   → "Sesión libre <fecha>", "Guardar como rutina" sin C/D/F.
 - C13 PENDIENTE de la decisión de Martín ("Saltar" hasta el final cuenta
   todas las vueltas como hechas): no se cambió.
+- Fase 4 (interfaz, accesibilidad y PWA): D1 nota con contenido en --text
+  (aria-pressed) y punto de sesión activa en --blue. D2 tokens
+  `--blue-text-elev` #7CA5F4 y `--red-text-elev` #E88A80 (verificado con
+  script: 4,62 y 4,53:1 sobre --surface-3). D3 44px en encabezados de grupo y
+  carpeta, chips, "+ Nota", "Usar estos valores", "Salir" del tutorial,
+  botón primario y "Agregar circuito" (el RPE del resumen ya medía 44: no
+  aplica). D4 zona segura de arriba en el contenido, el encabezado fijo y los
+  avisos. D5 "Listo" del circuito → `.vt-cir-listo`. D6 reduced-motion sin
+  escalas al presionar, perilla ni barra de descanso; `var(--ease)` en todas
+  las transiciones de CSS y JS. D7 tokens del reproductor, Chart.js con
+  --fs-xs, `--r-bar`, `--gap-info`, `--touch`. D8 deshabilitados en
+  --text-faint, selección cubierta en todo el body, hover solo con mouse,
+  `--line-soft`, "2 de 2 vueltas en 6:55", Enter/Espacio en role=button,
+  tabular-nums. D9 fuente de --font, respaldo en --blue-text, sin "VOLUMEN
+  0 kg", `onerror` y `revokeObjectURL` con espera. D10 recargar con sesión:
+  sin diálogo nativo y con aviso de que se recupera; Chart.js/SortableJS en
+  la caché fija `vbprep-cdn`; `update()` al volver a la app; comentario de
+  sw.js alineado. D11 el descanso en curso sobrevive a recargar (el nombre
+  largo de la sesión libre se acepta cortado). sw.js → vbprep-v45.
+- D12 PENDIENTE de la decisión de Martín (labels del reproductor en
+  mayúscula): no se cambió.
+- Regresiones a 360/390 px: tutorial completo, respaldo completo ida y
+  vuelta idéntico, compartir carpeta con circuito, Repetir, Organizar
+  (reemplazar y cancelar, eliminar A1, eliminar circuito), eliminar un
+  unilateral con historial (volumen igual), circuito con recarga y ✕,
+  cronómetro y descanso tras recargar. Sin errores de consola.

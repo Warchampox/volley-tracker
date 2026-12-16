@@ -20,6 +20,16 @@
   --red: #C1594F;      /* tono base de eliminar/fallida; en la interfaz se usan los dos de abajo */
   --red-fill: #B24A40; /* rellenos con texto blanco encima (botón Eliminar, fondo del swipe): 5,3:1 */
   --red-text: #D46A60; /* texto e íconos rojos sobre --bg o --surface: 5,3:1 o más */
+  --blue-text-elev: #7CA5F4; /* texto azul sobre superficies elevadas (--surface-2/--surface-3): 4,6:1 o más */
+  --red-text-elev: #E88A80;  /* texto rojo sobre superficies elevadas (--surface-2/--surface-3): 4,5:1 o más */
+  --line-soft: rgba(235, 235, 245, 0.10); /* divisores dentro de un bloque tintado (circuito) */
+  --r-bar: 3px;        /* radio de barras finas (6px de alto) y de los cuadros de leyenda */
+  --gap-info: 6px;     /* cuerpo del mapa → línea de info */
+  --touch: 44px;       /* área táctil mínima; los márgenes negativos que la compensan salen de acá */
+  --fs-player-name: 28px;  /* SOLO el nombre del paso en el reproductor */
+  --fs-player-listo: 22px; /* SOLO el botón "Listo" del reproductor */
+  --fs-player-big: clamp(72px, 26vw, 104px); /* SOLO la cuenta regresiva del reproductor */
+  --fs-player-fin: 72px;   /* SOLO el "2/2" de "Circuito completo" */
   --superset: #9B7FE0; /* reservado EXCLUSIVO para el acento de grupos de superserie */
   --dropset: #E0793B;  /* reservado EXCLUSIVO para el estado "drop set" de una serie */
   --line-strong: #68687A; /* borde de controles vacíos que tienen que leerse (check sin marcar): 3,6:1 sobre --bg */
@@ -111,8 +121,8 @@ button, input, select, textarea { font-family: var(--font); }
    long-press (Organizar) no termina en selección de texto ni en el menú
    del sistema. Inputs, textareas (incluidos "Pegar para importar" y el
    texto para copiar al compartir) y contenteditable sí seleccionan. */
-#app, #app * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-#app input, #app textarea, #app [contenteditable="true"] { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+body, body * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } /* también tutorial y avisos */
+body input, body textarea, body [contenteditable="true"] { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 
 /* Foco de teclado: un anillo azul en todo lo que se puede tocar. Solo con
    :focus-visible (teclado), así un toque con el dedo no deja anillo. */
@@ -146,7 +156,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 .vt-content {
   flex: 1;
-  padding: var(--sp-6) var(--sp-4) 100px;
+  padding: calc(var(--sp-6) + env(safe-area-inset-top)) var(--sp-4) 100px; /* bajo el reloj en un iPhone instalado */
   /* En modo Organizar, updateOrganizePad() (app.js) mide el alto real de
      .vt-organize-footer-wrap y lo escribe acá — así el scroll deja subir el
      último ejercicio por sobre la barra en vez de quedar tapado. Fuera del
@@ -182,8 +192,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   z-index: 25;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
-  margin: calc(-1 * var(--sp-6)) calc(-1 * var(--sp-4)) var(--sp-4);
-  padding: var(--sp-4) var(--sp-4) var(--sp-3);
+  margin: calc(-1 * (var(--sp-6) + env(safe-area-inset-top))) calc(-1 * var(--sp-4)) var(--sp-4);
+  padding: calc(var(--sp-4) + env(safe-area-inset-top)) var(--sp-4) var(--sp-3); /* fijo arriba, bajo el reloj del iPhone */
 }
 
 .vt-header-title { font-weight: 700; font-size: var(--fs-2xl); letter-spacing: -0.01em; margin: 0; }
@@ -251,7 +261,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .vt-btn-icon {
   width: 44px; height: 44px; flex-shrink: 0; padding: 0;
   border-radius: var(--r-full);
-  transition: background-color 100ms ease;
+  transition: background-color 100ms var(--ease);
 }
 .vt-btn-icon:active { background: var(--surface-2); }
 /* Grupo de íconos a la derecha de un encabezado o fila: sin separación extra
@@ -261,7 +271,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* "Volver": el ícono (no su área de 44px) es el que calza con el borde izquierdo. */
 .vt-header-brand > .vt-btn-icon { margin: 0 calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-2)); }
 .vt-btn-ghost { color: var(--text); padding: var(--sp-2); font-weight: 600; }
-.vt-btn-ghost:hover { color: var(--text); background: var(--surface); }
+@media (hover: hover) { .vt-btn-ghost:hover { color: var(--text); background: var(--surface); } } /* en táctil quedaba pegado */
 .vt-danger:hover { color: var(--red-text) !important; }
 
 .vt-btn-primary {
@@ -277,7 +287,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   align-items: center;
   gap: var(--sp-2);
   justify-content: center;
-  transition: filter 100ms ease, transform 100ms ease;
+  transition: filter 100ms var(--ease), transform 100ms var(--ease);
 }
 .vt-btn-primary:active { filter: brightness(0.85); transform: scale(0.96); }
 .vt-btn-primary:disabled { background: var(--surface-2); color: var(--text-faint); cursor: not-allowed; }
@@ -411,7 +421,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border-radius: 50%; border: 1.5px solid var(--line-strong);
   background: transparent; color: transparent;
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-  transition: transform 100ms ease, background-color 180ms ease, border-color 180ms ease;
+  transition: transform 100ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
 }
 .vt-select-circle:active { transform: scale(0.92); }
 .vt-select-circle.is-on { background: var(--blue); border-color: var(--blue); color: var(--text); }
@@ -423,7 +433,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   0% { transform: scale(0.97); opacity: 0.7; }
   100% { transform: scale(1); opacity: 1; }
 }
-.vt-organize-pulse { animation: vt-organize-pulse 180ms ease-out; }
+.vt-organize-pulse { animation: vt-organize-pulse 180ms var(--ease); }
 
 /* Barra de herramientas del modo: fija abajo con área segura, divisor
    arriba, 3 botones iguales (ícono 22px arriba, texto abajo). Siempre los
@@ -515,7 +525,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border-radius: 50%; border: none;
   background: var(--blue); color: var(--text); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
-  transition: filter 100ms ease, transform 100ms ease;
+  transition: filter 100ms var(--ease), transform 100ms var(--ease);
 }
 .vt-play-btn:active { filter: brightness(0.85); transform: scale(0.96); }
 
@@ -628,7 +638,7 @@ select.vt-input {
   border-bottom: 1px solid var(--line);
   border-left: 2px solid transparent;
   background: var(--bg); /* opaco: evita que el fondo rojo del swipe se traslunca en reposo */
-  transition: background-color 180ms ease, border-left-color 180ms ease, transform 200ms ease;
+  transition: background-color 180ms var(--ease), border-left-color 180ms var(--ease), transform 200ms var(--ease);
 }
 .vt-sets .vt-set-row:last-child { border-bottom: none; }
 /* Tinte + fondo opaco en una sola declaración (dos capas): mismo resultado visual
@@ -677,7 +687,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   color: transparent;
   cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
-  transition: filter 100ms ease, transform 100ms ease, background-color 180ms ease, border-color 180ms ease;
+  transition: filter 100ms var(--ease), transform 100ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
 }
 .vt-check:active { transform: scale(0.96); }
 .vt-set-row.is-done .vt-check { background: var(--green); border-color: var(--green); color: var(--bg); }
@@ -694,7 +704,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   color: var(--text-dim); font-size: var(--fs-sm); font-weight: 600; line-height: 1.1;
   cursor: pointer;
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
-  transition: filter 100ms ease, transform 100ms ease, color 180ms ease;
+  transition: filter 100ms var(--ease), transform 100ms var(--ease), color 180ms var(--ease);
 }
 .vt-settype-btn small { font-size: var(--fs-xs); font-weight: 500; color: var(--text-dim); }
 .vt-settype-btn:active { transform: scale(0.96); }
@@ -709,7 +719,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   color: var(--blue-text); /* solo el ícono, sin círculo: es una acción, no un estado */
   cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
-  transition: transform 100ms ease;
+  transition: transform 100ms var(--ease);
 }
 .vt-timer-btn:active { transform: scale(0.9); }
 /* El input de tiempo cambia a azul mientras esa serie se está cronometrando
@@ -739,7 +749,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 /* Nota del entrenador: link "+ Nota" en gris; con nota, el texto mismo es el
    botón para editarla. El textarea no lleva caja, solo un borde inferior. */
 .vt-note-link {
-  display: block; width: 100%; margin-top: var(--sp-2); padding: var(--sp-2) 0;
+  display: block; width: 100%; min-height: 44px; margin-top: 0; padding: var(--sp-2) 0;
   background: transparent; border: none; color: var(--text-dim); cursor: pointer; font-size: var(--fs-sm); text-align: left;
 }
 .vt-note-input {
@@ -785,7 +795,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   border-top: 2px solid transparent;
 }
 .vt-nav-item.is-active { color: var(--blue-text); border-top-color: var(--blue); }
-.vt-dot { position: absolute; top: 6px; right: 26%; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.vt-dot { position: absolute; top: 6px; right: 26%; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); } /* verde es solo para serie hecha */
 
 .vt-empty { text-align: center; padding: var(--sp-16) var(--sp-6); color: var(--text-dim); }
 .vt-empty-mascot { width: 72px; height: 72px; object-fit: contain; opacity: 0.55; margin-bottom: var(--sp-4); }
@@ -1090,6 +1100,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 #update-toast {
   position: fixed;
   top: 0; left: 50%; transform: translateX(-50%);
+  padding-top: env(safe-area-inset-top);
   width: 100%; max-width: 480px;
   background: var(--surface-2);
   display: flex; align-items: center; justify-content: space-between;
@@ -1131,7 +1142,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
    (showRecoveredToast) — pill chico, no bloqueante, se autodestruye solo. */
 #recovered-toast {
   position: fixed;
-  top: 12px; left: 50%; transform: translateX(-50%);
+  top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   max-width: calc(100% - 32px);
   white-space: nowrap; /* con left:50% el ancho disponible es media pantalla: sin esto la píldora se parte en dos líneas */
   background: var(--surface-2);
@@ -1142,7 +1153,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   border-radius: var(--r-full);
   z-index: 100;
   box-shadow: 0 4px 18px rgba(0,0,0,0.35);
-  animation: vt-toast-fade 3.5s ease forwards;
+  animation: vt-toast-fade 3.5s var(--ease) forwards;
 }
 /* "Serie eliminada · Deshacer" (showUndoToast): misma píldora que
    #recovered-toast, con un botón de texto, abajo; dura 5 s y sube al aparecer. */
@@ -1197,7 +1208,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   position: absolute; top: 0; left: 0; height: 3px;
   width: var(--rest-pct, 0%);
   background: var(--blue);
-  transition: width 0.25s linear;
+  transition: width 0.25s var(--ease);
 }
 #restbar.is-hidden { display: none; }
 .vt-rest-info { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; }
@@ -1229,7 +1240,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--fs-md);
 }
 .vt-minibar-stats {
-  flex-shrink: 0; display: flex; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--blue-text); font-weight: 600;
+  flex-shrink: 0; display: flex; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--blue-text-elev); font-weight: 600;
 }
 
 /* Encabezado de sección genérico (Ajustes, PRs recientes, etc.): mayúscula
@@ -1259,12 +1270,12 @@ label.vt-settings-row { cursor: pointer; }
   flex-shrink: 0; width: 44px; height: 26px; margin: 0;
   position: relative; cursor: pointer;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-full);
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
 }
 .vt-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px;
   width: 20px; height: 20px; border-radius: 50%;
-  background: var(--text); transition: transform 150ms ease;
+  background: var(--text); transition: transform 150ms var(--ease);
 }
 .vt-switch:checked { background: var(--blue); border-color: var(--blue); }
 .vt-switch:checked::after { transform: translateX(18px); }
@@ -1390,10 +1401,10 @@ input[type="file"] { display: none; }
 }
 @keyframes vt-popover-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes vt-fade-in { from { opacity: 0; } to { opacity: 1; } }
-.vt-popover-backdrop.is-entering { animation: vt-fade-in 140ms ease-out both; }
+.vt-popover-backdrop.is-entering { animation: vt-fade-in 140ms var(--ease) both; }
 .vt-popover-backdrop.is-entering .vt-popover { animation: vt-popover-in 140ms cubic-bezier(.2, .8, .2, 1) both; }
-.vt-popover-backdrop.is-closing { opacity: 0; transition: opacity 100ms ease-in; }
-.vt-popover-backdrop.is-closing .vt-popover { transform: scale(0.96); transition: transform 100ms ease-in; }
+.vt-popover-backdrop.is-closing { opacity: 0; transition: opacity 100ms var(--ease); }
+.vt-popover-backdrop.is-closing .vt-popover { transform: scale(0.96); transition: transform 100ms var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   .vt-popover-backdrop.is-entering .vt-popover { animation-name: vt-fade-in; }
   .vt-popover-backdrop.is-closing .vt-popover { transform: none; }
@@ -1406,7 +1417,7 @@ input[type="file"] { display: none; }
   font-size: var(--fs-menu); text-align: left; cursor: pointer; white-space: nowrap;
 }
 .vt-pop-row:active { background: var(--surface-3); }
-.vt-pop-row.is-danger { color: var(--red-text); }
+.vt-pop-row.is-danger { color: var(--red-text-elev); }
 .vt-pop-sep { height: 1px; margin: var(--sp-1) 0; background: var(--line); }
 .vt-faint { color: var(--text-faint); }
 
@@ -1428,7 +1439,7 @@ input[type="file"] { display: none; }
 .vt-set-letter.is-failed { color: var(--red-text); }
 .vt-last-best { margin: var(--sp-3) 0; font-size: var(--fs-sm); color: var(--text-dim); }
 .vt-pop-btn {
-  width: 100%; height: 40px; border: none; border-radius: var(--r-md);
+  width: 100%; height: 44px; border: none; border-radius: var(--r-md);
   background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
 }
 .vt-pop-btn:active { filter: brightness(1.2); }
@@ -1444,7 +1455,7 @@ input[type="file"] { display: none; }
 }
 .vt-type-opt b { font-size: var(--fs-lg); font-weight: 700; line-height: 1; }
 .vt-type-opt span { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
-.vt-type-opt.is-warmup b { color: var(--blue-text); }
+.vt-type-opt.is-warmup b { color: var(--blue-text-elev); }
 .vt-type-opt.is-dropset b { color: var(--dropset); }
 .vt-type-opt.is-failed b { color: var(--red-text); }
 .vt-type-opt.is-active, .vt-type-opt.is-active b, .vt-type-opt.is-active span { background: var(--text); color: var(--bg); }
@@ -1588,7 +1599,7 @@ input[type="file"] { display: none; }
 .vt-muscle-sheet .vt-body { max-width: 46%; }
 .vt-muscle-legend { display: flex; justify-content: center; gap: var(--sp-4); margin: var(--sp-3) 0; font-size: var(--fs-sm); color: var(--text-dim); }
 .vt-muscle-legend span { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.vt-muscle-legend i { width: 12px; height: 12px; border-radius: 3px; }
+.vt-muscle-legend i { width: 12px; height: 12px; border-radius: var(--r-bar); }
 .vt-muscle-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .vt-muscle-chip { color: var(--text); padding-right: 2px; }
 .vt-muscle-chip button {
@@ -1612,12 +1623,12 @@ input[type="file"] { display: none; }
 }
 .vt-seg button::before { content: ""; position: absolute; inset: -6px 0; } /* 44px de área táctil */
 .vt-seg button.is-active { background: var(--surface-3); color: var(--text); }
-.vt-muscles-worked .vt-bodymap-info { height: 20px; min-height: 0; margin: 6px 0 var(--sp-2); line-height: 20px; color: var(--text-dim); }
+.vt-muscles-worked .vt-bodymap-info { height: 20px; min-height: 0; margin: var(--gap-info) 0 var(--sp-2); line-height: 20px; color: var(--text-dim); }
 .vt-bodymap-info.is-hint { color: var(--text-faint); }
 .vt-mw-list { display: flex; flex-direction: column; }
 .vt-mw-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 36px; align-items: center; gap: var(--sp-3); min-height: 36px; }
 .vt-mw-row span { font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vt-mw-row i { height: 6px; border-radius: 3px; background: linear-gradient(var(--c), var(--c)) left / var(--w) 100% no-repeat, var(--surface-2); }
+.vt-mw-row i { height: 6px; border-radius: var(--r-bar); background: linear-gradient(var(--c), var(--c)) left / var(--w) 100% no-repeat, var(--surface-2); }
 .vt-mw-row b { font-size: var(--fs-md); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .vt-mw-more { padding: var(--sp-2) 0; background: none; border: none; color: var(--blue-text); font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
 .vt-mw-empty { margin: var(--sp-1) 0 0; }
@@ -1655,8 +1666,8 @@ input[type="file"] { display: none; }
 .vt-tut-foot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) 0; }
 .vt-tut-count { flex: 1; font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .vt-tut-foot button { min-height: 44px; padding: 0 var(--sp-1); background: none; border: none; cursor: pointer; }
-.vt-tut-exit { font-size: var(--fs-sm); color: var(--text-dim); }
-.vt-tut-next { margin-left: var(--sp-2); font-size: var(--fs-md); font-weight: 600; color: var(--blue-text); }
+.vt-tut-exit { font-size: var(--fs-sm); color: var(--text-dim); min-height: 44px; min-width: 44px; }
+.vt-tut-next { margin-left: var(--sp-2); font-size: var(--fs-md); font-weight: 600; color: var(--blue-text-elev); }
 .vt-tut-next[hidden] { display: none; }
 /* Flecha de 10px hacia el objetivo (arriba si la burbuja va abajo, y al revés). */
 .vt-tut-arrow { position: absolute; width: 0; height: 0; border: 10px solid transparent; display: none; }
@@ -1692,7 +1703,7 @@ input[type="file"] { display: none; }
    área táctil (los márgenes negativos no agrandan la línea del título). */
 .vt-info-btn {
   display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
-  width: 44px; height: 44px; margin: -11px -11px -11px -7px; padding: 0;
+  width: var(--touch); height: var(--touch); margin: calc((22px - var(--touch)) / 2) calc((22px - var(--touch)) / 2) calc((22px - var(--touch)) / 2) -7px; padding: 0;
   background: none; border: none; color: var(--text-dim); cursor: pointer;
 }
 .vt-info-btn:active { color: var(--text); }
@@ -1709,9 +1720,8 @@ input[type="file"] { display: none; }
    pero es tocable (menú "Editar ejercicio" / "Ver detalle"). Padding vertical
    con margen negativo: más área táctil sin agrandar la línea. */
 .vt-ex-name-btn {
-  display: inline; padding: 10px 0; margin: -10px 0; border: none; background: none;
+  display: inline; padding: calc((var(--touch) - 24px) / 2) 0; margin: calc((24px - var(--touch)) / 2) 0; border: none; background: none;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .vt-ex-name-btn:active { opacity: 0.7; }
 .vt-exm-lock { margin: calc(-1 * var(--sp-2)) 0 0; font-size: var(--fs-sm); color: var(--text-dim); }
@@ -1729,26 +1739,26 @@ input[type="file"] { display: none; }
 .vt-cir-steps[data-a] { cursor: pointer; }
 .vt-cir-step {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center;
-  min-height: 52px; padding: var(--sp-2) 0; border-top: 1px solid rgba(235, 235, 245, 0.10);
+  min-height: 52px; padding: var(--sp-2) 0; border-top: 1px solid var(--line-soft);
 }
 .vt-cir-step-name { font-size: var(--fs-md); font-weight: 500; }
 .vt-cir-step-val { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .vt-cir-step-val small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--text-dim); }
 .vt-cir-step.is-rest .vt-cir-step-name, .vt-cir-step.is-rest .vt-cir-step-val { color: var(--text-dim); font-weight: 400; }
-.vt-cir-empty { margin: 0; padding: var(--sp-3) 0; color: var(--text-dim); font-size: var(--fs-sm); border-top: 1px solid rgba(235, 235, 245, 0.10); }
+.vt-cir-empty { margin: 0; padding: var(--sp-3) 0; color: var(--text-dim); font-size: var(--fs-sm); border-top: 1px solid var(--line-soft); }
 .vt-cir-cta {
   display: flex; align-items: center; justify-content: center; gap: var(--sp-2);
   width: 100%; height: 48px; margin-top: var(--sp-3); border: none; border-radius: var(--r-md);
   background: var(--blue); color: var(--text); font-size: var(--fs-md); font-weight: 600; cursor: pointer;
 }
-.vt-cir-cta:disabled { opacity: 0.4; cursor: default; }
+.vt-cir-cta:disabled { background: var(--surface-2); color: var(--text-faint); cursor: default; }
 .vt-cir-done-meta { color: var(--text-dim); font-size: var(--fs-sm); font-weight: 400; margin-left: auto; }
 .vt-org-cir { display: block; }
 .vt-picker-circuit { color: var(--blue-text); font-weight: 600; }
 
 /* Editor del circuito (hoja alta). */
 .vt-cir-sheet { height: 92vh; max-height: 92vh; }
-.vt-cir-done { font-size: var(--fs-md); font-weight: 600; padding: var(--sp-2) 0; min-height: 44px; }
+.vt-cir-listo { font-size: var(--fs-md); font-weight: 600; padding: var(--sp-2) 0; min-height: 44px; }
 .vt-cir-body { padding: 0 var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); }
 .vt-cir-field {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
@@ -1793,17 +1803,17 @@ input[type="file"] { display: none; }
 .vt-pl-segs i.is-now { background: var(--blue-text); }
 .vt-pl-now { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; min-height: 0; }
 .vt-pl-lbl { margin: 0; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: var(--track); color: var(--text-dim); }
-.vt-pl-name { margin: var(--sp-2) 0 var(--sp-1); font-size: 28px; font-weight: 700; line-height: 1.15; text-wrap: balance; }
+.vt-pl-name { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-player-name); font-weight: 700; line-height: 1.15; text-wrap: balance; }
 .vt-pl-side { margin: 0; color: var(--blue-text); font-weight: 600; }
-.vt-pl-big { margin: var(--sp-4) 0 0; font-size: clamp(72px, 26vw, 104px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.vt-pl-big { margin: var(--sp-4) 0 0; font-size: var(--fs-player-big); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .vt-pl-hint { margin: var(--sp-2) 0 0; color: var(--text-dim); }
-.vt-pl-bar { height: 6px; margin: var(--sp-4) var(--sp-6) 0; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.vt-pl-bar b { display: block; height: 100%; background: var(--blue); transition: width 250ms linear; }
+.vt-pl-bar { height: 6px; margin: var(--sp-4) var(--sp-6) 0; border-radius: var(--r-bar); background: var(--surface-2); overflow: hidden; }
+.vt-pl-bar b { display: block; height: 100%; background: var(--blue); transition: width 250ms var(--ease); }
 .vt-pl-next { margin: 0; padding: var(--sp-3) 0; border-top: 1px solid var(--line); color: var(--text-dim); font-size: var(--fs-sm); }
 .vt-pl-next b { color: var(--text); font-weight: 500; }
 .vt-pl-listo {
   width: 100%; height: 120px; margin-bottom: var(--sp-2); border: none; border-radius: var(--r-md);
-  background: var(--blue); color: var(--text); font-size: 22px; font-weight: 600; cursor: pointer;
+  background: var(--blue); color: var(--text); font-size: var(--fs-player-listo); font-weight: 600; cursor: pointer;
 }
 .vt-pl-ctrl { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .vt-pl-ctrl button {
@@ -1811,8 +1821,8 @@ input[type="file"] { display: none; }
   height: 48px; border: none; border-radius: var(--r-md); background: var(--surface-2);
   color: var(--text); font-size: var(--fs-md); font-weight: 600; cursor: pointer;
 }
-.vt-pl-ctrl button:disabled { opacity: 0.35; cursor: default; }
-.vt-pl-big-fin { font-size: 72px; }
+.vt-pl-ctrl button:disabled { color: var(--text-faint); cursor: default; }
+.vt-pl-big-fin { font-size: var(--fs-player-fin); }
 .vt-pl-finline { margin: var(--sp-2) 0 0; font-size: var(--fs-xl); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .vt-pl-bar b { transition: none; } }
 /* Circuito hecho en el resumen y el detalle de sesión: se expande para ver los pasos. */
@@ -1828,3 +1838,23 @@ input[type="file"] { display: none; }
 /* Circuito guardado en el selector: acento azul a la izquierda. */
 .vt-pick-row.vt-pick-cir { box-shadow: inset 3px 0 0 var(--blue); padding-left: var(--sp-3); }
 .vt-cir-savetpl { margin-top: var(--sp-4); }
+
+/* Áreas táctiles de al menos 44px (auditoría D3). Lo que no puede crecer sin
+   mover el diseño crece hacia afuera con un ::before invisible. */
+.vt-folder-toggle { min-height: 44px; }
+.vt-btn-primary, .vt-picker-circuit { min-height: 44px; }
+.vt-chip { position: relative; }
+.vt-chip::before { content: ""; position: absolute; inset: -6px 0; }
+@media (prefers-reduced-motion: reduce) {
+  /* Sin escalas al presionar, ni perilla ni barra de descanso animadas. */
+  .vt-btn-primary:active, .vt-select-circle:active, .vt-play-btn:active, .vt-check:active,
+  .vt-settype-btn:active, .vt-timer-btn:active { transform: none; }
+  .vt-switch, .vt-switch::before, .vt-switch::after, #restbar::before { transition: none; }
+}
+/* Cifras tabulares: total del mes en el Historial, diferencias de "Tus ejercicios" y el "−54 %" del resumen. */
+.vt-sum-hero-sub span, .vt-section-eyebrow .vt-keepcase, .vt-exrow-sub b { font-variant-numeric: tabular-nums; }
+/* Ícono de nota: --text-dim vacío y --text con nota escrita (nunca ámbar, que es de PR). */
+.vt-btn-ghost[data-a="session-note-toggle"] { color: var(--text-dim); }
+.vt-btn-ghost[data-a="session-note-toggle"].has-note { color: var(--text); }
+/* "Deshacer" y "Recargar" van sobre --surface-2: azul elevado (4,5:1 o más). */
+#undo-toast button, #update-toast button { color: var(--blue-text-elev); }

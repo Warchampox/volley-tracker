@@ -232,7 +232,17 @@ nav y los anchos/altos de elementos (columnas, botones, círculos).
   (título de pestaña, descanso, titular del resumen) · `--fs-hero`
   88px (SOLO el número héroe del resumen de sesión) · `--fs-menu` 16px
   (SOLO menús flotantes: filas, título y valores de la tabla) ·
-  `--fs-guide` 17px (SOLO el texto de la burbuja del tutorial).
+  `--fs-guide` 17px (SOLO el texto de la burbuja del tutorial) · reproductor
+  de circuitos: `--fs-player-name` 28px, `--fs-player-listo` 22px,
+  `--fs-player-big` clamp(72px, 26vw, 104px), `--fs-player-fin` 72px.
+- Otros tokens (2026-12-16): `--r-bar` 3px (barras finas y leyendas),
+  `--gap-info` 6px (cuerpo → línea de info), `--touch` 44px (los márgenes
+  negativos que compensan un área táctil salen de él), `--line-soft`
+  (divisores dentro del bloque tintado del circuito).
+- Contraste en superficies elevadas (2026-12-16): sobre `--surface-2` /
+  `--surface-3` el texto azul va en `--blue-text-elev` #7CA5F4 (4,6:1 o más)
+  y el rojo en `--red-text-elev` #E88A80 (4,5:1 o más): menú flotante,
+  tutorial, "Deshacer", "Recargar", barra minimizada, "C" del menú de serie.
 - Espaciado (grilla de 4): `--sp-1` 4px · `--sp-2` 8px · `--sp-3` 12px
   · `--sp-4` 16px · `--sp-6` 24px · `--sp-8` 32px · `--sp-12` 48px ·
   `--sp-16` 64px.
@@ -499,6 +509,32 @@ Patrones (reutilizar, no inventar variantes):
 - Créditos en Ajustes: licencia MIT de los dibujos del cuerpo y atribución
   a Freepik por la silueta de saltos. Todo recurso de terceros que se
   agregue lleva su crédito ahí.
+
+## Auditoría de diciembre (2026-12-16)
+- Ejercicios eliminados: `deleted-exercises` en localStorage (y en el
+  respaldo completo) guarda `{name, type, unilateral, countsJumps, group,
+  muscles}`. `exType`/`exUnilateral`/`exName`/`exGroup`, los saltos y el mapa
+  leen `histMap()` (catálogo + eliminados): el historial NUNCA se recalcula
+  contra un catálogo sin ese ejercicio. Al eliminar también se desvincula de
+  sesiones, editor, sesión en curso y circuitos, y se borran sus imágenes.
+- `normalizeLinks(list, before?)`: el primero, el que va después de un
+  circuito y el que perdió a su compañero quedan sin superserie. Se llama al
+  eliminar, al soltar un arrastre, al guardar Organizar y al finalizar.
+- Reemplazar en Organizar queda en el borrador (`__replacedFrom`) y se
+  registra en `explicitlyRemoved` recién al Guardar (Cancelar no deja rastro).
+  El diff no ofrece quitar lo que volvió a la sesión.
+- Importación: `sanitizeImport` antes de aplicar — ids `/^[\w-]{1,64}$/`,
+  estructura (sesiones, rutinas, ejercicios, carpetas, grupos), `setType`
+  válido, `routineName` por defecto; lo inválido se descarta y se cuenta en
+  el aviso. Colores de grupo: de la paleta o `#rrggbb` no reservado ni
+  repetido (`freeGroupColor`). `esc()` en todo `data-id`, `style` y `<option>`.
+  El respaldo completo reemplaza también carpetas y circuitos ausentes.
+- Diálogos con el resumen en pantalla: `.vt-summary-overlay ~ .vt-modal-backdrop`
+  va en z-index 61 (encima del resumen, que está en 60).
+- El reproductor de circuitos está en `DIALOG_SEL`: la sesión de atrás queda
+  inerte, el foco va al reproductor y Escape = Salir (con confirmación).
+- Pendientes de decisión de Martín: C13 ("Saltar" hasta el final cuenta todas
+  las vueltas como hechas) y D12 (labels del reproductor en mayúscula).
 
 ## Circuitos (2026-12-10)
 - Modelo: un circuito es un ítem más de `routine.exercises` y

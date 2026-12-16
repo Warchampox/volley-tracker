@@ -1,12 +1,19 @@
 /* ============================ VB Prep — Service Worker =============================
    IMPORTANTE PARA FUTUROS DEPLOYS:
-   Sube el número de CACHE_NAME ("vbprep-v40", "vbprep-v41", ...) cada vez que
-   estilos.css o app.js cambien de forma significativa. Si no lo subes, los usuarios
-   con la app instalada seguirán viendo la versión vieja indefinidamente, porque el
-   app shell se sirve cache-first. No hay build tools: solo edita esta constante.
+   Sube el número de CACHE_NAME ("vbprep-v44", "vbprep-v45", ...) en CADA entrega
+   (como dice CLAUDE.md). Si no lo subes, los usuarios con la app instalada seguirán
+   viendo la versión vieja indefinidamente, porque el app shell se sirve cache-first.
+   No hay build tools: solo edita esta constante.
 ======================================================================================= */
 
-const CACHE_NAME = "vbprep-v44";
+const CACHE_NAME = "vbprep-v45";
+// Chart.js y SortableJS (CDN) en una caché de nombre FIJO que `activate` no borra:
+// si se actualiza la app sin señal, siguen estando los gráficos y el arrastre.
+const CDN_CACHE = "vbprep-cdn";
+const CDN_URLS = [
+  "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+  "https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js",
+];
 
 // App shell propio (mismo origen). "./" cubre la navegación a la raíz de la app.
 const APP_SHELL = [
@@ -35,6 +42,9 @@ self.addEventListener("install", (e) => {
       // del navegador (GitHub Pages la deja 10 min); si no, una versión nueva
       // podía instalarse con un app.js o estilos.css viejos.
       .then((cache) => cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: "reload" }))))
+      // Las librerías del CDN, sin bloquear la instalación si no hay red.
+      .then(() => caches.open(CDN_CACHE)).then((cdn) => Promise.all(CDN_URLS.map((u) =>
+        cdn.match(u).then((hit) => hit || fetch(u, { mode: "no-cors" }).then((res) => cdn.put(u, res)).catch(() => {})))))
   );
 });
 
@@ -49,7 +59,7 @@ self.addEventListener("activate", (e) => {
       // "goat-*" de los nombres anteriores) se borra — este origen solo cachea esta app.
       .then((keys) => Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME)
+          .filter((k) => k !== CACHE_NAME && k !== CDN_CACHE)
           .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
@@ -78,11 +88,11 @@ self.addEventListener("fetch", (e) => {
       )
     );
   } else {
-    // Otros orígenes (Chart.js y SortableJS por CDN; ya no hay fuentes web): network-first con fallback a cache.
+    // Otros orígenes (Chart.js y SortableJS por CDN): network-first, guardando en la caché fija del CDN.
     e.respondWith(
       fetch(e.request).then((res) => {
         const copy = res.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
+        caches.open(CDN_CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
         return res;
       }).catch(() =>
         caches.match(e.request).then((hit) => hit || Response.error())
