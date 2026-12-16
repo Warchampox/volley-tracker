@@ -1804,3 +1804,21 @@ Entradas nuevas al final. No reescribir lo anterior.
   agregar directo o en la selección múltiple en orden de toque) y la fila
   también desde Organizar (va al borrador). El editor de rutina lo cuenta
   como cambio (`editorIsDirty`). Verificado a 360 px.
+- Fase 3 (cálculos, catálogo y textos): C1 la sección de saltos aparece con
+  saltos solo de circuitos. C2 `suggestsOneRM`: solo peso × reps, umbral de
+  5 % igual en detalle y resumen, sin depender del PR (sección "1RM estimado"
+  si no hubo récord). C3 plural en cada palabra + "press de banca/hombro"
+  (Curls femorales → isquios, Rotaciones externas → manguito). C4 `weekKey`
+  con la fecha local del lunes. C5 `progressData` de peso/reps/segundos sale
+  de `exerciseStats` (todos los bloques, sin ceros). C6 lastre "+5 kg". C7 un
+  récord por ejercicio en el resumen (bloques juntos). C8 el tono de la barra
+  de cada músculo es su nivel en el cuerpo. C9 1A = 12 meses justos; en
+  semanas, desde el lunes de la semana del corte. C10 "Custom" no se renombra
+  ni se elimina; renombrar Pliometría fija `countsJumps: true`; remapea
+  `openExerciseGroups`. C11 búsqueda sin tildes, "+ Crear" contra todo el
+  catálogo, aviso de nombre repetido, pasos de circuito en "En la sesión",
+  cancelar "Nuevo ejercicio" vuelve al selector, renombrar un guardado
+  revisa duplicados. C12 RPE entero en "Última vez", sesión libre sin nombre
+  → "Sesión libre <fecha>", "Guardar como rutina" sin C/D/F.
+- C13 PENDIENTE de la decisión de Martín ("Saltar" hasta el final cuenta
+  todas las vueltas como hechas): no se cambió.

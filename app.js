@@ -2100,7 +2100,7 @@ function lastTimeMenuHTML(p) {
   const rows = info.entry.sets.map((st) => {
     const t = getSetType(st);
     const label = t ? `<span class="vt-set-letter is-${t}">${typePrefix(t)}</span>` : ++n;
-    return `<tr><td>${label}</td>${cols.map((c) => `<td>${c.v(st)}</td>`).join("")}<td>${st.rpe ? fmtNum(st.rpe) : '<span class="vt-faint">—</span>'}</td></tr>`;
+    return `<tr><td>${label}</td>${cols.map((c) => `<td>${c.v(st)}</td>`).join("")}<td>${setRpe(st) ?? '<span class="vt-faint">—</span>'}</td></tr>`;
   }).join("");
   return `<div class="vt-pop-head"><span class="vt-pop-title">Última vez</span><span class="vt-pop-date">${lastTimeDate(info.session.date)}</span></div>
     <table class="vt-last-table">
@@ -3098,7 +3098,7 @@ function mondayOf(d) {
   dt.setDate(dt.getDate() + (day === 0 ? -6 : 1 - day));
   return dt;
 }
-const weekKey = (d) => mondayOf(d).toISOString().slice(0, 10);
+const weekKey = (d) => { const m = mondayOf(d); return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}-${String(m.getDate()).padStart(2, "0")}`; };
 // "YYYY-MM-DD" → Date a medianoche LOCAL (new Date("YYYY-MM-DD") lo toma como UTC).
 const localKeyToDate = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -3122,7 +3122,11 @@ function computeBuckets(range) {
   const granularity = bucketGranularity(range);
   const keyOf = (d) => granularity === "month" ? monthKey(d) : weekKey(d);
   const map = new Map();
-  sessionsInRange(range).forEach((s) => {
+  // Sin un primer período a medias: en meses, desde el mes siguiente al corte
+  // (1A = 12 meses justos); en semanas, desde el lunes de la semana del corte.
+  const cut = new Date(Date.now() - rangeToDays(range) * 86400000);
+  const start = granularity === "month" ? new Date(cut.getFullYear(), cut.getMonth() + 1, 1) : mondayOf(cut);
+  sessions.filter((s) => new Date(s.date) >= start).forEach((s) => {
     const key = keyOf(new Date(s.date));
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(s);
@@ -3217,7 +3221,8 @@ function computeAllPRs() {
 }
 
 const fmtPRValue = (hit) =>
-  hit.metric === "seconds" ? fmtClockInput(hit.value) : hit.metric === "reps" ? `${hit.value} reps` : `${fmtNum(hit.value)} kg`;
+  hit.metric === "seconds" ? fmtClockInput(hit.value) : hit.metric === "reps" ? `${hit.value} reps`
+  : `${hit.type === "bodyweight" ? "+" : ""}${fmtNum(hit.value)} kg`; // lastre: "+5 kg", como en el resto
 
 // Récords recientes: máximo 3, uno por ejercicio (el más reciente de cada
 // uno). Compartir un PR vive en el detalle del ejercicio, no acá.
@@ -3243,21 +3248,18 @@ function progressData(exId, metric) {
   const t = exType(exId);
   const uni = exUnilateral(exId);
   const cutoff = Date.now() - rangeToDays(ui.progressRange || "2m") * 86400000;
+  // Peso, reps y segundos: de exerciseStats (la fuente única de marcas: todos
+  // los bloques de la sesión, sin C/D/F y sin ceros). El volumen suma todo.
+  if (metric !== "volume") {
+    const key = metric === "seconds" ? "sec" : metric === "reps" ? "r" : "w";
+    return (exerciseStats()[exId]?.raw || []).filter((p) => new Date(p.date).getTime() >= cutoff && p[key] > 0)
+      .map((p) => ({ date: fmtDateShort(p.date), v: p[key] }));
+  }
   const pts = [];
   [...sessions].filter((s) => new Date(s.date).getTime() >= cutoff).reverse().forEach((s) => {
-    const e = s.exercises.find((x) => x.exerciseId === exId);
-    if (!e || e.sets.length === 0) return;
-    let v;
-    if (metric === "volume") v = Math.round(e.sets.reduce((a, st) => a + setVol(t, st, uni), 0));
-    else {
-      // Los máximos se calculan solo con series efectivas (sin C/D/F, mismo
-      // criterio que priorStats); el volumen incluye todo.
-      const eff = e.sets.filter((st) => !getSetType(st));
-      if (!eff.length) return;
-      // "reps" en unilateral usa el lado más débil, mismo criterio que el PR.
-      v = Math.max(...eff.map((st) => metric === "reps" && uni ? Math.min(repsL(st), repsR(st)) : num(st[metric])));
-    }
-    pts.push({ date: fmtDateShort(s.date), v });
+    const blocks = exItems(s.exercises).filter((x) => x.exerciseId === exId && x.sets.length);
+    if (!blocks.length) return;
+    pts.push({ date: fmtDateShort(s.date), v: Math.round(blocks.reduce((a, e) => a + e.sets.reduce((b, st) => b + setVol(t, st, uni), 0), 0)) });
   });
   return pts;
 }
@@ -3268,9 +3270,7 @@ function progressDataSide(exId, field) {
   const cutoff = Date.now() - rangeToDays(ui.progressRange || "2m") * 86400000;
   const pts = [];
   [...sessions].filter((s) => new Date(s.date).getTime() >= cutoff).reverse().forEach((s) => {
-    const e = s.exercises.find((x) => x.exerciseId === exId);
-    if (!e || e.sets.length === 0) return;
-    const eff = e.sets.filter((st) => !getSetType(st));
+    const eff = exItems(s.exercises).filter((x) => x.exerciseId === exId).flatMap((x) => x.sets).filter((st) => !getSetType(st));
     if (!eff.length) return;
     const v = Math.max(...eff.map((st) => (field === "repsL" ? repsL(st) : repsR(st))));
     pts.push({ date: fmtDateShort(s.date), v });
@@ -3334,7 +3334,7 @@ function exerciseStats() {
       : "weight";
     const key = metric === "seconds" ? "sec" : metric === "reps" ? "r" : "w";
     const points = a.raw.map((p) => ({ date: p.date, v: p[key] })).filter((p) => p.v > 0);
-    out[id] = { metric, best: points.length ? Math.max(...points.map((p) => p.v)) : null, lastDate: a.lastDate, points };
+    out[id] = { metric, best: points.length ? Math.max(...points.map((p) => p.v)) : null, lastDate: a.lastDate, points, raw: a.raw };
   }
   return (exerciseStatsCache = out);
 }
@@ -3381,8 +3381,8 @@ const MUSCLE_HINTS = [
   { keys: ["tibial", "tibialis"], primary: ["tibial"], secondary: [] },
   { keys: ["copenhague", "aductor"], primary: ["aductores"], secondary: ["oblicuos"] },
   { keys: ["serrato", "protraccion", "escapulares"], primary: ["serrato"], secondary: ["trapecio", "pecho"] },
-  { keys: ["press banca", "bench", "flexion", "push up", "pushup", "fondos", "dips"], primary: ["pecho", "triceps"], secondary: ["deltoides_ant"] },
-  { keys: ["press militar", "overhead", "press hombro", "arnold", "elevacion frontal"], primary: ["deltoides_ant"], secondary: ["triceps", "trapecio"] },
+  { keys: ["press banca", "press de banca", "bench", "flexion", "push up", "pushup", "fondos", "dips"], primary: ["pecho", "triceps"], secondary: ["deltoides_ant"] },
+  { keys: ["press militar", "overhead", "press hombro", "press de hombro", "arnold", "elevacion frontal"], primary: ["deltoides_ant"], secondary: ["triceps", "trapecio"] },
   { keys: ["manguito", "rotador", "rotacion externa", "rotacion interna"], primary: ["manguito"], secondary: ["deltoides_post"] },
   { keys: ["face pull", "pajaro", "reverse fly", "deltoides posterior"], primary: ["deltoides_post", "manguito"], secondary: ["trapecio"] },
   { keys: ["elevacion lateral", "lateral raise"], primary: ["deltoides_ant"], secondary: ["deltoides_post"] },
@@ -3400,7 +3400,7 @@ const MUSCLE_HINTS = [
 // Minúsculas, sin tildes ni signos, palabras separadas por un espacio.
 const normalizeName = (str) => ` ${String(str).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
 // ¿Está la frase como palabras completas? La última palabra acepta plural (-s / -es).
-const hasPhrase = (norm, phrase) => new RegExp(` ${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)? `).test(norm);
+const hasPhrase = (norm, phrase) => new RegExp(` ${phrase.split(" ").map((w) => `${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?`).join(" ")} `).test(norm);
 
 // Músculos sugeridos para un nombre, o null si ninguna regla calza.
 function suggestMuscles(name) {
@@ -3545,7 +3545,7 @@ function musclesWorkedHTML() {
   const inWin = (a, b) => sessions.filter((s) => { const t = new Date(s.date).getTime(); return t >= a && t <= b; });
   const list = inWin(from, now);
   const values = muscleSets(list);
-  const map = exMap();
+  const map = histMap(); // con los eliminados: el historial no cambia
   const jumpsOf = (l) => l.reduce((a, s) => a + sessionJumps(s, map), 0);
   const jumps = jumpsOf(list);
   // Nivel de los saltos: contra el máximo de las últimas 12 ventanas del mismo
@@ -3560,16 +3560,19 @@ function musclesWorkedHTML() {
   const maxAll = rows[0]?.[1] || 0;
   const shown = ui.musclesAll ? rows : rows.slice(0, 5);
   const height = innerWidth < 380 ? 280 : 300;
+  // El tono de cada barra es el nivel de ese músculo en el cuerpo (cada vista contra su máximo), no contra el global.
+  const levels = muscleLevels(values);
+  const bodyLevel = (id) => Math.max(levels.front?.[id] || 0, levels.back?.[id] || 0);
   return `<section class="vt-section vt-section-first vt-muscles-worked" id="muscles-worked">
     <h2 class="vt-mw-title">Músculos trabajados</h2>
     <p class="vt-mw-sub">${fmtNum(values.counted)} serie${values.counted !== 1 ? "s" : ""} · ${list.length} sesi${list.length !== 1 ? "ones" : "ón"}</p>
     <div class="vt-seg" role="group" aria-label="Período del mapa">${MUSCLE_RANGES.map((r) =>
       `<button class="${r.id === range ? "is-active" : ""}" data-a="muscles-range" data-range="${r.id}" aria-pressed="${r.id === range}">${r.label}</button>`).join("")}</div>
-    ${bodyMapHTML(muscleLevels(values), { height, values, interactive: true, hint: "Toca un músculo para ver sus series",
+    ${bodyMapHTML(levels, { height, values, interactive: true, hint: "Toca un músculo para ver sus series",
       jumps: jumps ? { value: jumps, level: intensity(jumps, maxJumps) } : null })}
     ${rows.length ? `<div class="vt-mw-list">${shown.map(([id, v]) => `<div class="vt-mw-row">
       <span>${esc(muscleLabel(id))}</span>
-      <i style="--w:${Math.round(100 * v / maxAll)}%;--c:var(--muscle-${intensity(v, maxAll)})"></i>
+      <i style="--w:${Math.round(100 * v / maxAll)}%;--c:var(--muscle-${bodyLevel(id)})"></i>
       <b>${fmtNum(v)}</b></div>`).join("")}</div>`
       : `<p class="vt-muted vt-mw-empty">Sin series en este período</p>`}
     ${rows.length > 5 ? `<button class="vt-mw-more" data-a="muscles-all">${ui.musclesAll ? "Ver menos" : `Ver los ${rows.length} músculos`}</button>` : ""}
@@ -3727,12 +3730,17 @@ function featuredSheetHTML() {
 // Línea bajo el 1RM (solo peso × reps): "Estimado: 67,5 kg de 53 × 8" + botón
 // "Usar". Aparece si no hay 1RM guardado, o si el guardado difiere más de un
 // 5% del estimado (hacia cualquier lado).
+// ¿Se sugiere este 1RM estimado? Solo peso × reps; sin 1RM guardado, o si
+// difiere más de 5 % del guardado (mismo umbral en el detalle y en el resumen).
+function suggestsOneRM(exId, est) {
+  if (exType(exId) !== "weight" || !(est > 0)) return false;
+  const saved = num(exMap()[exId]?.oneRM);
+  return !(saved > 0) || Math.abs(est - saved) / saved > 0.05;
+}
+
 function oneRMHintHTML(ex) {
-  if ((ex.type || "weight") !== "weight") return "";
   const b = bestEpley(ex.id);
-  if (!b) return "";
-  const saved = num(ex.oneRM);
-  if (saved > 0 && Math.abs(b.est - saved) / saved <= 0.05) return "";
+  if (!b || !suggestsOneRM(ex.id, b.est)) return "";
   return `<div class="vt-hint-row">
     <span>Estimado: <b>${fmtNum(b.est)} kg</b> <span class="vt-hint-dim">de ${fmtNum(b.weight)} × ${b.reps}</span></span>
     <button class="vt-text-btn" data-a="onerm-use" data-id="${esc(ex.id)}" data-value="${b.est}">Usar</button>
@@ -3955,7 +3963,7 @@ function progressHTML() {
 // saltos tiene historial. Sin alertas ni umbrales — solo el dato.
 function jumpsSectionHTML() {
   const map = exMap();
-  if (!sessions.some((s) => exItems(s.exercises).some((e) => e.sets.length && countsJumps(map[e.exerciseId])))) return "";
+  if (!sessions.some((s) => sessionJumps(s) > 0)) return "";
   // Comparación justa: esta semana (que va a medias) contra la semana pasada
   // HASTA el mismo día y hora, no contra la semana pasada completa.
   const now = Date.now(), weekStart = mondayOf(new Date()).getTime(), WEEK = 7 * 86400000;
@@ -4456,7 +4464,7 @@ function pickerCurrentIds() {
   const list = ui.exerciseEditMode && ui.exerciseEditDraft ? ui.exerciseEditDraft
     : ui.picker === "editor" || (ui.picker === "replace" && ui.editingRoutine) ? ui.editingRoutine?.exercises
     : ui.activeSession?.exercises;
-  return new Set((list || []).map((x) => x.exerciseId));
+  return new Set(itemExerciseIds(list)); // también los pasos de los circuitos
 }
 
 function pickerHTML() {
@@ -4550,10 +4558,11 @@ function pickerExercisesHTML() {
 
   // Buscando: una sola lista de resultados, y al final "+ Crear" si no hay uno igual.
   if (q) {
-    const found = pool.filter((e) => e.name.toLowerCase().includes(q));
+    const nq = normalizeName(q).trim(); // sin tildes: "biceps" encuentra "Bíceps"
+    const found = pool.filter((e) => normalizeName(e.name).includes(nq));
     const cirHTML = pickerCircuitsHTML(ui.pickerQuery.trim());
     let html = (rows(found) || (cirHTML ? "" : `<p class="vt-muted vt-modal-note">Sin resultados.</p>`)) + cirHTML;
-    if (ui.picker !== "detail" && !found.some((e) => e.name.toLowerCase() === q))
+    if (ui.picker !== "detail" && !exercises.some((e) => normalizeName(e.name).trim() === nq)) // en todo el catálogo, no solo en el chip
       html += `<button class="vt-pick-create" data-a="picker-create">+ Crear "${esc(ui.pickerQuery.trim())}"</button>`;
     return html;
   }
@@ -4870,13 +4879,30 @@ function finishSession() {
     // Una entrada por EJERCICIO (no por serie): la mejor serie PR. Como cada
     // PR tiene que superar al anterior de la misma sesión (prFlags), la mejor
     // es simplemente la última marcada.
-    const prHits = [];
+    const prHits = [], oneRMOnly = [];
+    // Un ejercicio en dos bloques es UN ejercicio: sus series se juntan en orden.
+    const byEx = new Map();
     for (const e of practice ? [] : exItems(s.exercises)) {
+      if (!byEx.has(e.exerciseId)) byEx.set(e.exerciseId, { exerciseId: e.exerciseId, sets: [] });
+      byEx.get(e.exerciseId).sets.push(...e.sets);
+    }
+    for (const e of byEx.values()) {
       const type = exType(e.exerciseId);
       const uni = exUnilateral(e.exerciseId);
+      // 1RM: mejor Epley de las series efectivas hechas hoy, solo en peso × reps,
+      // con el mismo umbral que el detalle, y aunque no haya récord.
+      let best = 0;
+      for (const x of e.sets) {
+        if (!x.done || getSetType(x)) continue;
+        best = Math.max(best, epley1RM(num(x.weight), uni ? Math.min(repsL(x), repsR(x)) : num(x.reps)));
+      }
+      const oneRM = best > num(map[e.exerciseId]?.oneRM) && suggestsOneRM(e.exerciseId, best) ? best : 0;
       const flags = prFlags(type, e.sets, priorStats(e.exerciseId), uni);
       const bestIdx = flags.lastIndexOf(true);
-      if (bestIdx === -1) continue;
+      if (bestIdx === -1) {
+        if (oneRM) oneRMOnly.push({ exerciseId: e.exerciseId, exerciseName: map[e.exerciseId]?.name || "(ejercicio eliminado)", suggestedOneRM: oneRM });
+        continue;
+      }
       const st = e.sets[bestIdx];
       // Unilateral: reps del hit usa el lado más débil (mismo criterio que
       // el PR); repsL/repsR se guardan aparte para el formato compacto de fmtSet.
@@ -4890,19 +4916,8 @@ function finishSession() {
         repsR: uni ? repsR(st) : undefined,
         seconds: num(st.seconds),
       };
-      // Sugerencia de 1RM (Epley, solo confiable entre 1 y 12 reps): la mejor
-      // estimación entre TODAS las series efectivas hechas de este ejercicio
-      // hoy, no solo la del PR — 47,5×8 estima más que 50×3 aunque el PR de
-      // peso sea la de 50.
-      if (type !== "time") {
-        let best = 0;
-        for (const x of e.sets) {
-          if (!x.done || getSetType(x)) continue;
-          const w = num(x.weight), r = uni ? Math.min(repsL(x), repsR(x)) : num(x.reps);
-          best = Math.max(best, epley1RM(w, r));
-        }
-        if (best > num(map[e.exerciseId]?.oneRM)) hit.suggestedOneRM = best;
-      }
+      // 47,5×8 estima más que 50×3: el 1RM sale de todas las series, no solo de la del PR.
+      if (oneRM) hit.suggestedOneRM = oneRM;
       prHits.push(hit);
     }
 
@@ -4914,6 +4929,8 @@ function finishSession() {
     // van al historial ni al JSON exportado.
     // runningTimerInfo y explicitlyRemoved tampoco: son del autoguardado y del diff.
     const { collapsedIdx, scrollY, player, runningTimerInfo, explicitlyRemoved, ...kept } = s;
+    // Sesión libre con el nombre borrado: "Sesión libre <fecha>" (también para "Guardar como rutina").
+    if (kept.routineId === null && !String(kept.routineName || "").trim()) kept.routineName = `Sesión libre ${fmtDateShort(new Date(s.date))}`;
     const mapped = s.exercises
       .map((e) => isCircuit(e) ? (({ pos, left, ...log }) => ({ ...e, log }))(e.log || CIRCUIT_LOG0()) : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })); // doneAt era solo para la sugerencia de duración
     const kept2 = mapped.map((e) => isCircuit(e) ? e.log?.roundsDone > 0 : e.sets.length > 0); // un circuito sin iniciar no cuenta
@@ -4968,6 +4985,7 @@ function finishSession() {
       sessionNumber: sessions.length + (practice ? 1 : 0), // total de sesiones guardadas, contando esta
       prevVolume: prevSame ? sessionVolume(prevSame, false) : null, // null = primera vez con esta rutina
       prHits,
+      oneRMOnly, // 1RM estimado más alto sin récord de peso (se ofrece aparte)
       appliedUpdates: new Set(),
       routineDiff,
       routineSynced: false,
@@ -5186,6 +5204,12 @@ function sessionSummaryHTML() {
       <span class="vt-record-value">${esc(fmtRecordValue(hit))}</span>
     </div>`).join("")}</div>`, "vt-eyebrow-pr");
 
+  const oneRMSection = !(sum.oneRMOnly || []).length ? "" : section("1RM estimado", `<div class="vt-rows">${sum.oneRMOnly.map((x) => `<div class="vt-row">
+      <span class="vt-row-name">${esc(x.exerciseName)}</span>
+      ${sum.appliedUpdates.has(x.exerciseId)
+        ? `<span class="vt-sum-done">${icon("check", 12)} 1RM actualizado</span>`
+        : `<button class="vt-text-btn" data-a="summary-apply-1rm" data-id="${esc(x.exerciseId)}" data-value="${x.suggestedOneRM}">1RM → ${fmtNum(x.suggestedOneRM)} kg</button>`}
+    </div>`).join("")}</div>`);
   const doneSection = section("Lo que hiciste", doneListHTML(done, prIds));
 
   const routineSection = !sum.routineDiff ? "" : section("Cambios en tu rutina", `<div class="vt-rows">
@@ -5224,6 +5248,7 @@ function sessionSummaryHTML() {
         ${(() => { const ses = sessions.find((x) => x.id === sum.sessionId); return ses ? sessionMusclesHTML(ses, isAnim("summary")) : ""; })()}
         ${section("Esta semana", weekDotsHTML(isAnim("summary")))}
         ${recordsSection}
+        ${oneRMSection}
         ${doneSection}
         ${section("Reparto", repartoHTML(groupSetCounts(done)))}
         ${routineSection}
@@ -6793,12 +6818,14 @@ document.addEventListener("click", (e) => {
           exercises: sum.exercisesSnapshot.map((e) => {
             if (isCircuit(e)) return copyCircuit(e); // misma configuración, sin el registro
             const t = exType(e.exerciseId);
-            const lastSet = e.sets[e.sets.length - 1];
+            // La plantilla sale de las series efectivas (sin C/D/F): la última y cuántas fueron.
+            const eff = e.sets.filter((st) => !getSetType(st));
+            const lastSet = (eff.length ? eff : e.sets)[(eff.length ? eff : e.sets).length - 1];
             // repsL/repsR caen a num(lastSet.reps) vía fallback cuando el set
             // no es unilateral, así que el promedio da lo mismo que antes.
             return {
               exerciseId: e.exerciseId,
-              targetSets: e.sets.length,
+              targetSets: eff.length || e.sets.length,
               targetReps: Math.round((repsL(lastSet) + repsR(lastSet)) / 2),
               targetWeight: num(lastSet.weight),
               targetSeconds: t === "time" ? num(lastSet.seconds) : undefined,
@@ -7098,6 +7125,7 @@ document.addEventListener("click", (e) => {
     case "rename-circuit-save": {
       const c = circuits.find((x) => x.id === ui.renameCircuit.id);
       const name = document.getElementById("rename-circuit-name").value.trim();
+      if (c && name && circuits.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) { askAlert(`Ya hay un circuito guardado llamado "${name}".`); break; }
       if (c && name) { c.name = name; persistCircuits(); }
       ui.renameCircuit = null;
       render();
@@ -7161,7 +7189,13 @@ document.addEventListener("click", (e) => {
       }, { label: "Eliminar ejercicio", danger: true });
       break;
     }
-    case "ex-modal-cancel": ui.exerciseModal = null; ui.muscleSheet = false; render(); break;
+    case "ex-modal-cancel": { // si venía del selector, vuelve a él sin perder lo elegido
+      const ctx = ui.exerciseModal?.pickerCtx;
+      ui.exerciseModal = null; ui.muscleSheet = false;
+      if (ctx) ui.picker = ctx;
+      render();
+      break;
+    }
     case "muscles-open": syncExerciseModal(); ui.muscleSheet = true; render(); break;
     case "muscles-done": ui.muscleSheet = false; render(); break;
     case "muscle-toggle": setMuscle(el.dataset.muscle); break;
@@ -7177,6 +7211,7 @@ document.addEventListener("click", (e) => {
       const group = document.getElementById("exm-group").value;
       const type = document.getElementById("exm-type").value;
       if (!name) { askAlert("Ponle un nombre al ejercicio."); break; }
+      if (exercises.some((x) => x.id !== ui.exerciseModal.id && normalizeName(x.name) === normalizeName(name))) { askAlert(`Ya hay un ejercicio llamado "${name}".`); break; }
       const ormVal = num(document.getElementById("exm-onerm")?.value);
       const oneRM = ormVal > 0 ? ormVal : undefined; // en tiempo solo se oculta: no se pierde si vuelve a peso
       const uniVal = document.getElementById("exm-unilateral")?.checked;
@@ -7228,6 +7263,7 @@ document.addEventListener("click", (e) => {
     }
     case "group-del": {
       const name = el.dataset.name;
+      if (name === "Custom") { askAlert("\"Custom\" no se puede eliminar: ahí van los ejercicios sin grupo."); break; }
       askConfirm(`¿Eliminar el grupo "${name}"? Los ejercicios que lo usaban pasan a "Custom".`, () => {
         exerciseGroups = exerciseGroups.filter((g) => g.name !== name);
         persistGroups();
@@ -7243,6 +7279,7 @@ document.addEventListener("click", (e) => {
       const name = document.getElementById("grp-name").value.trim();
       if (!name) { askAlert("Ponle un nombre al grupo."); break; }
       const m = ui.groupModal;
+      if (m.originalName === "Custom" && name !== "Custom") { askAlert("\"Custom\" no se puede renombrar: es el grupo de los ejercicios sin grupo. Sí puedes cambiarle el color."); break; }
       if (m.originalName) {
         if (name !== m.originalName && exerciseGroups.some((g) => g.name === name)) {
           askAlert("Ya existe un grupo con ese nombre.");
@@ -7251,8 +7288,11 @@ document.addEventListener("click", (e) => {
         const g = exerciseGroups.find((x) => x.name === m.originalName);
         if (g) {
           if (name !== m.originalName) {
-            exercises = exercises.map((e) => e.group === m.originalName ? { ...e, group: name } : e);
+            // Los de Pliometría cuentan saltos por su grupo: al renombrarlo, eso queda explícito.
+            exercises = exercises.map((e) => e.group !== m.originalName ? e
+              : { ...e, group: name, ...(m.originalName === "Pliometría" && e.countsJumps === undefined ? { countsJumps: true } : {}) });
             persistExercises();
+            if (Array.isArray(settings.openExerciseGroups)) { settings.openExerciseGroups = settings.openExerciseGroups.map((x) => x === m.originalName ? name : x); persistSettings(); }
           }
           g.name = name;
           g.color = m.color;
