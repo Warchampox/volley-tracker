@@ -1821,3 +1821,7 @@ input[type="file"] { display: none; }
 .vt-cir-done .vt-row-name .vt-cir-eyebrow { display: block; }
 .vt-cir-done-steps { padding-left: var(--sp-3); border-left: 3px solid var(--blue); margin-bottom: var(--sp-2); }
 .vt-diff-sub { display: block; font-size: var(--fs-sm); color: var(--text-dim); }
+
+/* Los diálogos que se abren con el resumen de sesión en pantalla van ENCIMA
+   de él (el resumen está en 60; sin esto quedaban tapados e inertes). */
+.vt-summary-overlay ~ .vt-modal-backdrop, .vt-summary-overlay ~ .vt-popover-backdrop { z-index: 61; }

@@ -1764,3 +1764,20 @@ Entradas nuevas al final. No reescribir lo anterior.
   series, 7 de cuádriceps), uno a medias y uno sin iniciar, diff y
   sincronización, carpeta importada en un perfil limpio con valores fuera de
   rango, y una rutina sin circuitos idéntica a antes (10 pantallas).
+
+## 2026-12-16 — Auditoría de diciembre
+- Fase 1 (datos e integridad): A1 Reemplazar en Organizar queda en el
+  borrador (`__replacedFrom`) y se anota en Guardar; el aviso cuenta series
+  y vueltas de lo reemplazado; el cronómetro de un reemplazado se corta; el
+  diff no ofrece quitar lo que volvió a la sesión. A2 eliminar un circuito
+  en Organizar ya no lanza y nombra las vueltas. A3 "Eliminar circuito"
+  remapea colapsados, notas y cronómetro (en el editor, sus notas). A4
+  importación: ids `/^[\w-]{1,64}$/`, colores válidos/no reservados/sin
+  repetir, y `esc()` en data-id/folder/color/media/role y en el `<option>`.
+  A5 registro `deleted-exercises` (histMap) — el historial no cambia al
+  eliminar (probado: 1120 kg antes y después); unlink en sesiones, editor y
+  sesión en curso; borra sus imágenes; el aviso cuenta rutinas y circuitos.
+  A6 tiempo quita %1RM del ítem y no borra el 1RM. A7 `normalizeLinks`. A8
+  modales encima del resumen (z 61). A9 `sanitizeImport` (estructura,
+  setType, routineName, null) + try/catch. A10 a–i. A11 `remove()`.
+- Verificado a 360 px con datos de prueba (superserie, unilateral, circuito).

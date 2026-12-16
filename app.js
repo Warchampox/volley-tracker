@@ -51,6 +51,20 @@ function migrateGroupColors(groups) {
 // Paleta del selector al crear o recolorear un grupo: los 7 de arriba + 2
 // extra (amarillo y azul lavanda). Ninguno es un color reservado.
 const GROUP_PALETTE = [...DEFAULT_GROUPS.map((g) => g.color), "#E3C94F", "#7FA7FF"];
+// Colores reservados (PR, serie hecha, marca, eliminar, superserie, drop set): un grupo nunca los usa.
+const RESERVED_COLORS = ["#E8A33D", "#6FAE7C", "#3B6FE0", "#5A8BEE", "#C1594F", "#B24A40", "#D46A60", "#9B7FE0", "#E0793B"];
+const isSafeColor = (c) => typeof c === "string" && (GROUP_PALETTE.includes(c) || /^#[0-9a-f]{6}$/i.test(c))
+  && !RESERVED_COLORS.includes(c.toUpperCase());
+// Color para un grupo que llega de afuera: el suyo si es válido y no está
+// repetido; si no, el primero libre de la paleta.
+function freeGroupColor(c) {
+  const used = new Set(exerciseGroups.map((g) => String(g.color).toUpperCase()));
+  if (isSafeColor(c) && !used.has(c.toUpperCase())) return c;
+  return GROUP_PALETTE.find((x) => !used.has(x.toUpperCase())) || GROUP_PALETTE[GROUP_PALETTE.length - 1];
+}
+// Ids que entran de un archivo: solo letras, números, "_" y "-" (nada que pueda romper el HTML).
+const ID_RE = /^[\w-]{1,64}$/;
+const isSafeId = (v) => typeof v === "string" && ID_RE.test(v);
 
 // Catálogo de fábrica (solo instalaciones nuevas). `muscles` sigue la tabla
 // de MUSCLE_HINTS; la pliometría queda sin músculos: va por el ícono de saltos.
@@ -116,6 +130,8 @@ const load = (k, fb) => {
 let appReady = false;
 let storagePersisted = false; // navigator.storage.persisted(), se resuelve después del primer render
 let saveFailed = false, saveFailNotified = false;
+// Borrar una llave sin lanzar nunca (localStorage bloqueado en modo privado, etc.).
+const remove = (k) => { try { localStorage.removeItem(k); } catch { /* sin almacenamiento: nada que borrar */ } };
 const save = (k, v) => {
   try { localStorage.setItem(k, JSON.stringify(v)); }
   catch (err) {
@@ -144,6 +160,9 @@ let settings = Object.assign({
 }, load("settings", {}));
 let routineFolders = load("routine-folders", []); // [{id, name}] — routine.folderId null = suelta
 let circuits = load("circuits", []); // circuitos guardados para reusar: plantillas sin `log`
+// Ejercicios borrados del catálogo: {id: {name, type, unilateral, countsJumps, group, muscles}}. El
+// historial se sigue calculando con ellos (volumen, PRs, saltos, mapa): nunca contra un catálogo sin ese ejercicio.
+let deletedExercises = load("deleted-exercises", {});
 let exerciseGroups = load("exercise-groups", null); // [{name, color}]
 if (!Array.isArray(exerciseGroups) || exerciseGroups.length === 0) {
   exerciseGroups = DEFAULT_GROUPS.map((g) => ({ ...g }));
@@ -163,6 +182,7 @@ const persistSettings = () => save("settings", settings);
 const persistFolders = () => save("routine-folders", routineFolders);
 const persistGroups = () => save("exercise-groups", exerciseGroups);
 const persistCircuits = () => save("circuits", circuits);
+const persistDeleted = () => save("deleted-exercises", deletedExercises);
 
 /* ----------------------- Imágenes de ejercicios (IndexedDB) -----------------------
    Excepción aprobada (2026-11-20): SOLO las imágenes de "Cómo se hace" viven en
@@ -244,7 +264,7 @@ async function hydrateMedia() {
       if (!rec?.blob || mediaURLs.has(key)) continue;
       mediaURLs.set(key, URL.createObjectURL(rec.blob));
     }
-    document.querySelectorAll(`img[data-media="${key}"]:not([src])`).forEach((x) => { x.src = mediaURLs.get(key); });
+    document.querySelectorAll(`img[data-media="${esc(key)}"]:not([src])`).forEach((x) => { x.src = mediaURLs.get(key); });
   }
 }
 
@@ -296,7 +316,7 @@ async function addExerciseImage(exId, role, file) {
 // el menú "Editar ejercicio" / "Ver detalle"; un toque largo sigue entrando a
 // Organizar (el long-press lo deja pasar y suppressClickUntil come el click).
 const exNameBtnHTML = (exId, name, ctx, idx) => !name ? esc("(eliminado)")
-  : `<button class="vt-ex-name-btn" data-a="exname-menu" data-id="${exId}" data-ctx="${ctx}" data-idx="${idx}" aria-haspopup="dialog">${esc(name)}</button>`;
+  : `<button class="vt-ex-name-btn" data-a="exname-menu" data-id="${esc(exId)}" data-ctx="${ctx}" data-idx="${idx}" aria-haspopup="dialog">${esc(name)}</button>`;
 
 // ¿El ejercicio tiene guía (imagen o pasos)? Solo con las guías encendidas.
 const hasGuide = (exId) => !!settings.exerciseGuides
@@ -304,7 +324,7 @@ const hasGuide = (exId) => !!settings.exerciseGuides
 // Botón ⓘ pegado al final del nombre del ejercicio. `ctx` + `idx` dicen de
 // dónde sacar la nota de la rutina al abrir la hoja (live, editor, history).
 const infoBtnHTML = (exId, name, ctx, idx) => !hasGuide(exId) ? ""
-  : `<button class="vt-info-btn" data-a="howto-open" data-id="${exId}" data-ctx="${ctx}" data-idx="${idx}" aria-label="Cómo se hace: ${esc(name)}">${icon("info", 22, 1.8)}</button>`;
+  : `<button class="vt-info-btn" data-a="howto-open" data-id="${esc(exId)}" data-ctx="${ctx}" data-idx="${idx}" aria-label="Cómo se hace: ${esc(name)}">${icon("info", 22, 1.8)}</button>`;
 
 // "exercise-media" del JSON compartido: { exId: [{ role, type, data (base64) }] }.
 const blobToBase64 = (blob) => new Promise((res, rej) => {
@@ -363,8 +383,8 @@ function cleanCircuit(c) {
       exerciseId: typeof st.exerciseId === "string" && st.exerciseId ? st.exerciseId : null,
       label: String(st.label ?? "").slice(0, 60),
       mode: reps ? "reps" : "time",
-      seconds: reps ? null : clamp(st.seconds, 1, 3600, 30),
-      reps: reps ? clamp(st.reps, 1, 500, 10) : null,
+      seconds: reps && st.seconds == null ? null : clamp(st.seconds, 1, 3600, 30), // el modo inactivo conserva su valor si viene
+      reps: !reps && st.reps == null ? null : clamp(st.reps, 1, 500, 10),
       eachSide: !!st.eachSide,
       weight: Math.max(0, num(st.weight)),
     };
@@ -409,7 +429,7 @@ function persistActiveSession() {
     ui.activeSession.collapsedIdx = [...ui.collapsedExercises];
     save("active-session", ui.activeSession);
   } else {
-    localStorage.removeItem("active-session");
+    remove("active-session");
   }
 }
 
@@ -417,7 +437,7 @@ function persistActiveSession() {
 // GROUPS/GROUP_COLORS antes de persistirse. Sin fallback baked-in: cada
 // call site decide su propio valor por defecto, igual que antes.
 const groupNames = () => exerciseGroups.map((g) => g.name);
-const groupColor = (name) => exerciseGroups.find((g) => g.name === name)?.color;
+const groupColor = (name) => { const c = exerciseGroups.find((g) => g.name === name)?.color; return isSafeColor(c) ? c : undefined; };
 // Grupos abiertos en la pestaña Ejercicios: lo guardado, o en el primer uso
 // el primer grupo, para que el catálogo no se vea vacío.
 const openExerciseGroups = () => new Set(settings.openExerciseGroups ?? [exercises[0]?.group].filter(Boolean));
@@ -499,10 +519,12 @@ function askAlert(message, extra = null) {
 }
 
 const exMap = () => Object.fromEntries(exercises.map((e) => [e.id, e]));
-const exType = (id) => exMap()[id]?.type || "weight";
-const exName = (id) => exMap()[id]?.name || "(ejercicio eliminado)";
-const exGroup = (id) => exMap()[id]?.group || "Custom";
-const exUnilateral = (id) => !!exMap()[id]?.unilateral;
+// Catálogo + los eliminados: para todo lo que se calcula sobre el historial.
+const histMap = () => ({ ...deletedExercises, ...exMap() });
+const exType = (id) => histMap()[id]?.type || "weight";
+const exName = (id) => histMap()[id]?.name || "(ejercicio eliminado)";
+const exGroup = (id) => histMap()[id]?.group || "Custom";
+const exUnilateral = (id) => !!histMap()[id]?.unilateral;
 
 // Reps por lado de una serie unilateral. Si el set es viejo (de antes de que
 // el ejercicio pasara a unilateral) y solo tiene `reps`, ambos lados caen a
@@ -662,7 +684,7 @@ const countsJumps = (ex) => !!ex && ex.type !== "time" && (ex.countsJumps ?? ex.
 // guardadas son las completadas, calentamiento incluido) en los ejercicios
 // que cuentan; en unilateral, izquierda + derecha. OJO: esto mide solo lo
 // registrado en sesiones de pesas — los saltos en cancha no se miden.
-function sessionJumps(session, map = exMap()) {
+function sessionJumps(session, map = histMap()) {
   return session.exercises.reduce((acc, e) => {
     // Circuito: pasos de repeticiones con un ejercicio que cuenta como saltos,
     // reps × vueltas hechas (× 2 si es cada lado). Los de tiempo no suman.
@@ -685,7 +707,7 @@ const jumpsLineHTML = (n) => n > 0 ? `<p class="vt-jumps-line"><b>${fmtNum(n)}</
 // Fila de 10 botones (1–10) para el RPE de la sesión. Tocar el elegido lo quita.
 function rpeButtonsHTML(sessionId, current) {
   return `<div class="vt-rpe-scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) =>
-    `<button class="${current === n ? "is-active" : ""}" data-a="session-rpe" data-id="${sessionId}" data-value="${n}" aria-label="RPE ${n}" aria-pressed="${current === n}">${n}</button>`).join("")}</div>`;
+    `<button class="${current === n ? "is-active" : ""}" data-a="session-rpe" data-id="${esc(sessionId)}" data-value="${n}" aria-label="RPE ${n}" aria-pressed="${current === n}">${n}</button>`).join("")}</div>`;
 }
 
 // 1RM estimado (Epley), redondeado al disco de 2,5 kg más cercano. Solo es
@@ -726,6 +748,35 @@ function computeSupersetLabels(items) {
     i = j + 1;
   }
   return labels;
+}
+
+// Superseries sin compañero: el primero de la lista, el que va después de un
+// circuito y el que perdió al de arriba (`before`: mapa ítem → su anterior de
+// antes del cambio) quedan con linkPrev = false. Se llama tras eliminar, tras
+// soltar un arrastre, al guardar Organizar y al finalizar la sesión.
+function normalizeLinks(list, before = null) {
+  list.forEach((it, i) => {
+    if (!it.linkPrev) return;
+    const prev = list[i - 1];
+    if (!prev || isCircuit(it) || isCircuit(prev) || (before && before.get(it) !== prev)) it.linkPrev = false;
+  });
+  return list;
+}
+const prevMap = (list) => new Map(list.map((it, i) => [it, list[i - 1]]));
+// Identidad de un ítem de la lista: el ejercicio, o el id del circuito.
+const itemKey = (x) => isCircuit(x) ? x.id : x.exerciseId;
+const removedEntry = (x) => isCircuit(x) ? { id: x.id, name: x.name, circuit: true } : { id: x.exerciseId, name: exName(x.exerciseId) };
+// Tras sacar el ítem `idx` de la lista visible: corre los índices que viven en
+// `ui` (colapsados, notas abiertas, cronómetro de serie) o los del editor.
+function shiftAfterRemoval(idx, ctx) {
+  const shift = (set) => new Set([...set].filter((i) => i !== idx).map((i) => i > idx ? i - 1 : i));
+  if (ctx === "editor") { ui.editorOpenNotes = shift(ui.editorOpenNotes); return; }
+  ui.collapsedExercises = shift(ui.collapsedExercises);
+  ui.openExNotes = shift(ui.openExNotes);
+  if (runningTimer) {
+    if (runningTimer.exIdx === idx) runningTimer = null;
+    else if (runningTimer.exIdx > idx) runningTimer.exIdx--;
+  }
 }
 
 // Color de acento del bloque de un ejercicio: morado de superserie si
@@ -819,13 +870,13 @@ function circuitBlockHTML(c, idx, ctx) {
           <h2 class="vt-cir-name">${esc(c.name)}</h2>
         </div>
         ${live && log.completed ? `<button class="vt-btn-ghost" data-a="ex-toggle-collapse" data-ex="${idx}" aria-label="Colapsar circuito">${icon("chevUp", 16)}</button>` : ""}
-        <button class="vt-more-btn" data-a="sheet-open" data-kind="circuit" data-id="${idx}" aria-label="Opciones del circuito">${icon("more", 18)}</button>
+        <button class="vt-more-btn" data-a="sheet-open" data-kind="circuit" data-id="${esc(idx)}" aria-label="Opciones del circuito">${icon("more", 18)}</button>
       </div>
       <p class="vt-cir-meta">${live && log.completed ? `Completado: ${doneLine}` : esc(circuitSummary(c))}</p>
-      <div class="vt-cir-steps" ${live ? "" : `data-a="circuit-edit" data-id="${idx}" role="button" tabindex="0" aria-label="Editar ${esc(c.name)}"`}>
+      <div class="vt-cir-steps" ${live ? "" : `data-a="circuit-edit" data-id="${esc(idx)}" role="button" tabindex="0" aria-label="Editar ${esc(c.name)}"`}>
         ${circuitStepRowsHTML(c) || `<p class="vt-cir-empty">Sin pasos todavía</p>`}
       </div>
-      ${live && !log.completed ? `<button class="vt-cir-cta" data-a="circuit-play" data-id="${idx}" ${c.steps.length ? "" : "disabled"}>${icon("playFill", 16)} ${inProgress ? "Continuar circuito" : "Iniciar circuito"}</button>` : ""}
+      ${live && !log.completed ? `<button class="vt-cir-cta" data-a="circuit-play" data-id="${esc(idx)}" ${c.steps.length ? "" : "disabled"}>${icon("playFill", 16)} ${inProgress ? "Continuar circuito" : "Iniciar circuito"}</button>` : ""}
     </div>
   </div>`;
 }
@@ -846,7 +897,7 @@ function circuitSheetHTML() {
         ${row("cir-empty", "Circuito vacío", "Arma los pasos uno por uno")}
         ${row("cir-intervals", "Intervalos", "Trabajo y descanso que se repiten, como 40/20 × 8")}
         ${circuits.length ? `<p class="vt-section-eyebrow vt-cir-saved-head">Guardados</p>` + circuits.map((c) =>
-          row("cir-use-saved", esc(c.name), esc(circuitSummary(c)), `data-id="${c.id}"`)).join("") : ""}
+          row("cir-use-saved", esc(c.name), esc(circuitSummary(c)), `data-id="${esc(c.id)}"`)).join("") : ""}
       </div>`;
   } else if (cs.view === "intervals") {
     const iv = cs.iv;
@@ -896,8 +947,8 @@ function circuitSheetHTML() {
             <button type="button" class="vt-drag-handle" aria-label="Reordenar ${esc(stepName(st))}">${icon("grip", 18)}</button>
           </div>`).join("")}</div>
         <div class="vt-cir-adds">
-          <button class="vt-text-btn vt-howto-link" data-a="cir-step-add">+ Agregar paso</button>
-          <button class="vt-text-btn vt-howto-link" data-a="cir-rest-add">+ Descanso</button>
+          <button class="vt-text-btn vt-howto-link" data-a="cir-step-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Agregar paso</button>
+          <button class="vt-text-btn vt-howto-link" data-a="cir-rest-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Descanso</button>
         </div>
       </div>`;
   }
@@ -946,7 +997,7 @@ function savedCircuitsSheetHTML() {
         <div class="vt-modal-head"><h2 class="vt-modal-title">Circuitos guardados</h2></div>
         <div class="vt-modal-body">${circuits.length ? circuits.map((c) => `<div class="vt-modal-row vt-modal-row-static">
             <span class="vt-modal-row-text">${esc(c.name)}<small>${esc(circuitSummary(c))}</small></span>
-            <button class="vt-more-btn" data-a="sheet-open" data-kind="savedcircuit" data-id="${c.id}" aria-label="Opciones de ${esc(c.name)}">${icon("more", 18)}</button>
+            <button class="vt-more-btn" data-a="sheet-open" data-kind="savedcircuit" data-id="${esc(c.id)}" aria-label="Opciones de ${esc(c.name)}">${icon("more", 18)}</button>
           </div>`).join("") : `<p class="vt-muted vt-cir-none">No hay circuitos guardados.</p>`}</div>
       </div>
     </div>`;
@@ -2136,8 +2187,10 @@ function mountSortables() {
         if (evt.oldIndex === evt.newIndex) return;
         // La manija (y por lo tanto el drag) solo existe en modo Organizar —
         // reordena el borrador, nunca el array real directamente.
+        const before = prevMap(ui.exerciseEditDraft);
         const [moved] = ui.exerciseEditDraft.splice(evt.oldIndex, 1);
         ui.exerciseEditDraft.splice(evt.newIndex, 0, moved);
+        normalizeLinks(ui.exerciseEditDraft, before);
         render();
       },
     });
@@ -2154,8 +2207,10 @@ function mountSortables() {
         if (settings.vibrate) navigator.vibrate?.(10); // confirma que se soltó
         if (pinchCancelledDrag) { pinchCancelledDrag = false; render(); return; }
         if (evt.oldIndex === evt.newIndex) return;
+        const before = prevMap(ui.exerciseEditDraft);
         const [moved] = ui.exerciseEditDraft.splice(evt.oldIndex, 1);
         ui.exerciseEditDraft.splice(evt.newIndex, 0, moved);
+        normalizeLinks(ui.exerciseEditDraft, before);
         render();
       },
     });
@@ -2175,12 +2230,12 @@ function routineRowHTML(r, map, lastUsed, practice = false) {
     <div class="vt-routine-text">
       <div class="vt-routine-head">
         <h2 class="vt-routine-name">${esc(r.name) || "Sin nombre"}</h2>
-        ${practice ? "" : `<button class="vt-more-btn" data-a="sheet-open" data-kind="routine" data-id="${r.id}" aria-label="Más opciones">${icon("more", 18)}</button>`}
+        ${practice ? "" : `<button class="vt-more-btn" data-a="sheet-open" data-kind="routine" data-id="${esc(r.id)}" aria-label="Más opciones">${icon("more", 18)}</button>`}
       </div>
       <p class="vt-routine-meta">${sepJoin([`${n} ejercicio${n !== 1 ? "s" : ""}`, last ? `última vez ${fmtDateShort(last)}` : "sin usar"])}</p>
       ${names.length ? `<p class="vt-routine-exs">${sepJoin(names.map(esc))}</p>` : ""}
     </div>
-    <button class="vt-play-btn" data-a="routine-start" data-id="${r.id}" aria-label="Iniciar">${icon("playFill", 18)}</button>
+    <button class="vt-play-btn" data-a="routine-start" data-id="${esc(r.id)}" aria-label="Iniciar">${icon("playFill", 18)}</button>
   </div>`;
 }
 
@@ -2189,7 +2244,8 @@ function routinesHTML() {
   const lastUsed = (rid) => { const s = sessions.find((s) => s.routineId === rid); return s ? s.date : null; };
   const listHTML = (list) => `<div class="vt-routine-list">${list.map((r) => routineRowHTML(r, map, lastUsed)).join("")}</div>`;
 
-  const loose = routines.filter((r) => !r.folderId);
+  const folderIds = new Set(routineFolders.map((f) => f.id));
+  const loose = routines.filter((r) => !r.folderId || !folderIds.has(r.folderId));
   const looseHTML = loose.length ? listHTML(loose) : "";
 
   const foldersHTML = routineFolders.map((f) => {
@@ -2198,12 +2254,12 @@ function routinesHTML() {
     const collapsed = !(settings.openFolders || []).includes(f.id);
     return `<div class="vt-folder">
       <div class="vt-folder-head-row">
-        <button class="vt-folder-toggle" data-a="folder-toggle" data-id="${f.id}">
+        <button class="vt-folder-toggle" data-a="folder-toggle" data-id="${esc(f.id)}">
           ${icon(collapsed ? "chevDown" : "chevUp", 16)}
           <span class="vt-group-title">${esc(f.name)}</span>
           <span class="vt-folder-count">${inFolder.length} rutina${inFolder.length !== 1 ? "s" : ""}</span>
         </button>
-        <button class="vt-more-btn" data-a="sheet-open" data-kind="folder" data-id="${f.id}" aria-label="Opciones de carpeta">${icon("more", 18)}</button>
+        <button class="vt-more-btn" data-a="sheet-open" data-kind="folder" data-id="${esc(f.id)}" aria-label="Opciones de carpeta">${icon("more", 18)}</button>
       </div>
       ${collapsed ? "" : (inFolder.length
         ? listHTML(inFolder)
@@ -2249,7 +2305,7 @@ const MENU_KINDS = new Set(["live", "editor", "routine", "folder", "session", "e
 // antes. Antes de la primera acción destructiva va un divisor.
 function actionsMenuHTML(p) {
   const id = p.id ?? "";
-  const r = (a, ic, label, danger, extra = "") => ({ html: popRowHTML(a, ic, label, `data-id="${id}" ${extra}`, danger), danger });
+  const r = (a, ic, label, danger, extra = "") => ({ html: popRowHTML(a, ic, label, `data-id="${esc(id)}" ${extra}`, danger), danger });
   const rows = {
     live: [r("exercise-editmode-toggle", "grip", "Organizar ejercicios"), r("picker-open", "plus", "Agregar ejercicio", false, 'data-ctx="session"'),
       r("session-discard", "trash", "Descartar sesión", true)],
@@ -2280,7 +2336,7 @@ function actionSheetHTML() {
     // Antes de compartir algo con imágenes: con ellas (solo como archivo) o sin.
     const { n, bytes } = ui.actionSheet.media;
     const mb = (bytes / 1048576).toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const opt = (w, ic, label, sub) => `<button class="vt-modal-row" data-a="share-media" data-with="${w}" data-kind="${kind}" data-id="${id}">
+    const opt = (w, ic, label, sub) => `<button class="vt-modal-row" data-a="share-media" data-with="${w}" data-kind="${kind}" data-id="${esc(id)}">
       ${icon(ic, 16)}<span class="vt-modal-row-text">${label}<small>${sub}</small></span></button>`;
     title = `Compartir "${kind === "share" ? routines.find((r) => r.id === id)?.name : routineFolders.find((f) => f.id === id)?.name}"`;
     rows = opt("1", "download", `Con imágenes (${n} · ${mb} MB)`, "Como archivo .json, con las imágenes de cómo se hace")
@@ -2288,7 +2344,7 @@ function actionSheetHTML() {
   } else if (kind === "share" || kind === "share-folder") {
     // Compartir UNA rutina o una carpeta: como texto (mensaje para pegar) o como archivo.
     const a = kind === "share" ? "routine-share" : "folder-share-go";
-    const opt = (mode, ic, label, sub) => `<button class="vt-modal-row" data-a="${a}" data-mode="${mode}" data-id="${id}">
+    const opt = (mode, ic, label, sub) => `<button class="vt-modal-row" data-a="${a}" data-mode="${mode}" data-id="${esc(id)}">
       ${icon(ic, 16)}<span class="vt-modal-row-text">${label}<small>${sub}</small></span></button>`;
     title = `Compartir "${kind === "share" ? routines.find((r) => r.id === id)?.name || "rutina" : routineFolders.find((f) => f.id === id)?.name || "carpeta"}"`;
     rows = opt("text", "note", "Como texto", "Un mensaje para WhatsApp; el otro lo copia y lo pega en VB Prep")
@@ -2371,7 +2427,7 @@ function moveRoutineHTML() {
         </div>
         <div class="vt-modal-body">
           <button class="vt-modal-row" data-a="move-pick" data-folder="">${icon("x", 15)} Sin carpeta</button>
-          ${routineFolders.map((f) => `<button class="vt-modal-row" data-a="move-pick" data-folder="${f.id}">${icon("folder", 15)} ${esc(f.name)}</button>`).join("")}
+          ${routineFolders.map((f) => `<button class="vt-modal-row" data-a="move-pick" data-folder="${esc(f.id)}">${icon("folder", 15)} ${esc(f.name)}</button>`).join("")}
           <button class="vt-modal-row vt-modal-add" data-a="move-new-folder">${icon("plus", 16)} Nueva carpeta</button>
         </div>
       </div>
@@ -2814,7 +2870,7 @@ function sessionRowHTML(s) {
   const vol = sessionVolume(s, false), jumps = vol > 0 ? 0 : sessionJumps(s);
   const amount = vol > 0 ? fmtVolume(vol) : jumps > 0 ? `${fmtNum(jumps)} saltos` : "";
   const meta = sepJoin([fmtDateShort(s.date), s.durationSec ? fmtDurationMin(s.durationSec) : "", amount].filter(Boolean));
-  return `<button class="vt-hist-row" data-a="session-detail-open" data-id="${s.id}">
+  return `<button class="vt-hist-row" data-a="session-detail-open" data-id="${esc(s.id)}">
     <span class="vt-hist-text">
       <span class="vt-routine-name">${esc(s.routineName)}</span>
       <span class="vt-routine-meta">${meta}${nPR ? ` <span class="vt-sep">·</span> <span class="vt-pr vt-pr-inline">${icon("trophy", 12)}</span> ${nPR}` : ""}</span>
@@ -2909,7 +2965,7 @@ function sessionDetailHTML() {
         <button class="vt-btn-icon" data-a="session-detail-close" aria-label="Volver">${icon("back", 24)}</button>
         <div class="vt-detail-title"><p class="vt-eyebrow">${fmtDate(s.date)}</p><h1 class="vt-header-title-sm">${esc(s.routineName)}</h1></div>
       </div>
-      <button class="vt-more-btn" data-a="sheet-open" data-kind="session" data-id="${s.id}" aria-label="Opciones de la sesión">${icon("more", 20)}</button>
+      <button class="vt-more-btn" data-a="sheet-open" data-kind="session" data-id="${esc(s.id)}" aria-label="Opciones de la sesión">${icon("more", 20)}</button>
     </header>
     ${statStripHTML([
       { label: "Duración", value: dur.value, unit: dur.unit, action: { a: "session-duration-edit", id: s.id } },
@@ -2932,7 +2988,7 @@ function sessionDetailHTML() {
         : `<button class="vt-text-btn" data-a="session-rpe-edit">Agregar RPE</button>`}
     </section>
     <div class="vt-sum-actions">
-      <button class="vt-btn-primary vt-full vt-flex" data-a="session-repeat" data-id="${s.id}">${icon("repeat", 16)} Repetir</button>
+      <button class="vt-btn-primary vt-full vt-flex" data-a="session-repeat" data-id="${esc(s.id)}">${icon("repeat", 16)} Repetir</button>
     </div>`;
 }
 
@@ -3318,7 +3374,7 @@ const MUSCLE_VIEWS = typeof BODY_MAP === "undefined" ? { front: new Set(), back:
 // no suman: su carga va en el ícono de saltos. `unassigned` = series de
 // ejercicios sin músculos asignados (sin contar los de saltos).
 function muscleSets(sessionList) {
-  const map = exMap(), out = {};
+  const map = histMap(), out = {};
   let unassigned = 0, counted = 0;
   for (const s of sessionList)
     for (const e of s.exercises) {
@@ -3572,7 +3628,7 @@ function exerciseRowHTML(exId) {
   const lastPt = st?.points[st.points.length - 1];
   const belowRecord = st && st.best !== null && lastPt && lastPt.v < st.best ? ` · última ${fmtMark(exId, lastPt.v, metric)}` : "";
   const [val, unit] = st && st.best !== null ? fmtMark(exId, st.best, metric).split(" ") : ["—", ""];
-  return `<button class="vt-exrow" data-a="prog-detail-open" data-id="${exId}">
+  return `<button class="vt-exrow" data-a="prog-detail-open" data-id="${esc(exId)}">
     <span class="vt-exrow-text"><span class="vt-exrow-name">${esc(exName(exId))}</span><span class="vt-exrow-sub">${sub}${belowRecord}</span></span>
     ${sparklineHTML(data.map((p) => p.v))}
     <span class="vt-exrow-value">${val}${unit ? `<small>${unit}</small>` : ""}</span>
@@ -3608,7 +3664,7 @@ function featuredSheetHTML() {
           ${ids.map((id) => `<div class="vt-modal-row vt-modal-row-static">
             <span class="vt-dotgroup" style="background:${groupColor(map[id].group) || "var(--text-dim)"}"></span>
             <span class="vt-modal-row-name">${esc(map[id].name)}</span>
-            <button class="vt-btn-ghost vt-danger" data-a="featured-remove" data-id="${id}" aria-label="Quitar de destacados">${icon("x", 16)}</button>
+            <button class="vt-btn-ghost vt-danger" data-a="featured-remove" data-id="${esc(id)}" aria-label="Quitar de destacados">${icon("x", 16)}</button>
           </div>`).join("")}
           ${ids.length < 5 ? `<button class="vt-modal-row vt-modal-row-action" data-a="picker-open" data-ctx="featured">${icon("plus", 16)} Agregar ejercicio</button>` : ""}
         </div>
@@ -3629,7 +3685,7 @@ function oneRMHintHTML(ex) {
   if (saved > 0 && Math.abs(b.est - saved) / saved <= 0.05) return "";
   return `<div class="vt-hint-row">
     <span>Estimado: <b>${fmtNum(b.est)} kg</b> <span class="vt-hint-dim">de ${fmtNum(b.weight)} × ${b.reps}</span></span>
-    <button class="vt-text-btn" data-a="onerm-use" data-id="${ex.id}" data-value="${b.est}">Usar</button>
+    <button class="vt-text-btn" data-a="onerm-use" data-id="${esc(ex.id)}" data-value="${b.est}">Usar</button>
   </div>`;
 }
 
@@ -3638,7 +3694,7 @@ function oneRMHintHTML(ex) {
 function exerciseMusclesHTML(ex) {
   if (countsJumps(ex)) return `<p class="vt-muted vt-ex-muscles-text">Cuenta como saltos: no aparece en el mapa.</p>`;
   const mu = ex.muscles;
-  if (!mu) return `<p class="vt-muted vt-ex-muscles-text">Sin músculos asignados · <button class="vt-text-btn" data-a="ex-edit" data-id="${ex.id}" data-sheet="muscles">Asignar</button></p>`;
+  if (!mu) return `<p class="vt-muted vt-ex-muscles-text">Sin músculos asignados · <button class="vt-text-btn" data-a="ex-edit" data-id="${esc(ex.id)}" data-sheet="muscles">Asignar</button></p>`;
   const names = (ids) => ids.map(muscleLabel).join(", ");
   return `<div class="vt-ex-muscles">${bodyMapHTML(fixedLevels(mu), { height: 160 })}
     <p class="vt-muted vt-ex-muscles-text">${[mu.primary.length ? `Principales: ${esc(names(mu.primary))}` : "", mu.secondary.length ? `Secundarios: ${esc(names(mu.secondary))}` : ""].filter(Boolean).join(" · ")}</p></div>`;
@@ -3685,7 +3741,7 @@ function exerciseDetailHTML() {
         <button class="vt-btn-icon" data-a="prog-detail-close" aria-label="Volver">${icon("back", 24)}</button>
         <div class="vt-detail-title"><p class="vt-eyebrow">${esc(ex.group || "Custom")}</p><h1 class="vt-header-title-sm">${esc(ex.name)}</h1></div>
       </div>
-      <button class="vt-more-btn" data-a="sheet-open" data-kind="exercise" data-id="${exId}" aria-label="Opciones del ejercicio">${icon("more", 20)}</button>
+      <button class="vt-more-btn" data-a="sheet-open" data-kind="exercise" data-id="${esc(exId)}" aria-label="Opciones del ejercicio">${icon("more", 20)}</button>
     </header>
     ${exerciseMusclesHTML(ex)}
     ${howToSectionHTML(ex)}
@@ -3706,7 +3762,7 @@ function exerciseDetailHTML() {
       <div class="vt-rows"><label class="vt-row vt-row-center">
         <span class="vt-row-name">Tu máximo a una repetición</span>
         <span class="vt-row-input"><input type="number" inputmode="decimal" class="vt-input vt-num vt-max-input" placeholder="—"
-          value="${num(ex.oneRM) > 0 ? num(ex.oneRM) : ""}" data-i="featured-rm" data-id="${exId}"
+          value="${num(ex.oneRM) > 0 ? num(ex.oneRM) : ""}" data-i="featured-rm" data-id="${esc(exId)}"
           autocomplete="off" autocorrect="off" spellcheck="false" name="f_maxrm_${exId}"> kg</span>
       </label></div>
       ${oneRMHintHTML(ex)}
@@ -3718,16 +3774,16 @@ function exerciseDetailHTML() {
         <div class="vt-record-main"><span class="vt-record-name">${fmtDate(lastPR.date)}</span></div>
         <span class="vt-record-value">${fmtPRValue(lastPR)}</span>
       </div></div>
-      <button class="vt-btn-outline vt-flex-center vt-section-btn" data-a="pr-share" data-id="${exId}">${icon("share", 16)} Compartir récord</button>
+      <button class="vt-btn-outline vt-flex-center vt-section-btn" data-a="pr-share" data-id="${esc(exId)}">${icon("share", 16)} Compartir récord</button>
     </section>`}`;
 }
 
 // "Cómo se hace" en el detalle de ejercicio (solo con las guías encendidas):
 // imagen principal, variante más fácil y pasos, todo editable desde acá.
 const mediaImgHTML = (exId, role, name) =>
-  `<figure class="vt-howto-img ${role === "easier" ? "is-easier" : ""}"><img data-media="${mediaKey(exId, role)}" alt="${role === "easier" ? "Variante más fácil" : "Cómo se hace"}: ${esc(name)}"></figure>`;
+  `<figure class="vt-howto-img ${role === "easier" ? "is-easier" : ""}"><img data-media="${esc(mediaKey(exId, role))}" alt="${role === "easier" ? "Variante más fácil" : "Cómo se hace"}: ${esc(name)}"></figure>`;
 const mediaFileHTML = (exId, role, label) =>
-  `<label class="vt-text-btn vt-howto-link">${label}<input type="file" accept="image/*" data-c="media-file" data-id="${exId}" data-role="${role}" autocomplete="off"></label>`;
+  `<label class="vt-text-btn vt-howto-link">${label}<input type="file" accept="image/*" data-c="media-file" data-id="${esc(exId)}" data-role="${esc(role)}" autocomplete="off"></label>`;
 const howToStepsHTML = (steps) => `<ol class="vt-howto-steps">${steps.map((t, i) =>
   `<li><span class="vt-howto-n">${i + 1}</span><span>${esc(t)}</span></li>`).join("")}</ol>`;
 
@@ -3737,7 +3793,7 @@ function howToSectionHTML(ex) {
   const main = hasMedia(ex.id, "main"), easier = hasMedia(ex.id, "easier");
   const imgActions = (role) => `<div class="vt-howto-actions">
       ${mediaFileHTML(ex.id, role, "Cambiar imagen")}
-      <button class="vt-text-btn vt-howto-link vt-howto-danger" data-a="media-remove" data-id="${ex.id}" data-role="${role}">Quitar</button>
+      <button class="vt-text-btn vt-howto-link vt-howto-danger" data-a="media-remove" data-id="${esc(ex.id)}" data-role="${esc(role)}">Quitar</button>
     </div>`;
   const images = !mediaReady ? "" : `
     ${main ? mediaImgHTML(ex.id, "main", ex.name) + imgActions("main") : mediaFileHTML(ex.id, "main", "+ Agregar imagen")}
@@ -3749,12 +3805,12 @@ function howToSectionHTML(ex) {
         <textarea class="vt-input vt-textarea" id="howto-text" rows="6" autocomplete="off">${esc(steps.join("\n"))}</textarea>
       </label>
       <div class="vt-howto-actions">
-        <button class="vt-text-btn vt-howto-link" data-a="howto-save" data-id="${ex.id}">Guardar pasos</button>
+        <button class="vt-text-btn vt-howto-link" data-a="howto-save" data-id="${esc(ex.id)}">Guardar pasos</button>
         <button class="vt-text-btn vt-howto-link vt-howto-muted" data-a="howto-cancel">Cancelar</button>
       </div>`
     : steps.length
-      ? `${howToStepsHTML(steps)}<button class="vt-text-btn vt-howto-link" data-a="howto-edit" data-id="${ex.id}">Editar pasos</button>`
-      : `<button class="vt-text-btn vt-howto-link" data-a="howto-edit" data-id="${ex.id}">+ Agregar pasos</button>`;
+      ? `${howToStepsHTML(steps)}<button class="vt-text-btn vt-howto-link" data-a="howto-edit" data-id="${esc(ex.id)}">Editar pasos</button>`
+      : `<button class="vt-text-btn vt-howto-link" data-a="howto-edit" data-id="${esc(ex.id)}">+ Agregar pasos</button>`;
   return `<section class="vt-section vt-howto">
     <p class="vt-section-eyebrow">Cómo se hace</p>
     ${images}
@@ -3782,7 +3838,7 @@ function howToSheetHTML() {
           ${hasMedia(exId, "main") ? mediaImgHTML(exId, "main", ex.name) : ""}
           ${steps.length ? howToStepsHTML(steps) : ""}
           ${hasMedia(exId, "easier") ? `<p class="vt-howto-label">Variante más fácil</p>${mediaImgHTML(exId, "easier", ex.name)}` : ""}
-          ${ctx === "live" ? "" : `<button class="vt-text-btn vt-howto-link" data-a="howto-full" data-id="${exId}">Ver ejercicio completo</button>`}
+          ${ctx === "live" ? "" : `<button class="vt-text-btn vt-howto-link" data-a="howto-full" data-id="${esc(exId)}">Ver ejercicio completo</button>`}
         </div>
       </div>
     </div>`;
@@ -4075,7 +4131,7 @@ function catalogRowHTML(e, st) {
   const curve = st && st.points.length >= 3 ? sparklineHTML(st.points.slice(-10).map((p) => p.v), 56, 20) : "<span></span>";
   // Sin historial en toda la app (primer uso) no se atenúa nada: el catálogo
   // de fábrica no debe leerse como deshabilitado.
-  return `<button class="vt-cat-row ${st || !sessions.length ? "" : "is-empty"}" data-a="prog-detail-open" data-id="${e.id}">
+  return `<button class="vt-cat-row ${st || !sessions.length ? "" : "is-empty"}" data-a="prog-detail-open" data-id="${esc(e.id)}">
     <span class="vt-cat-text"><span class="vt-cat-name">${esc(e.name)}</span><span class="vt-cat-sub">${sepJoin(parts)}</span></span>
     ${curve}
     <span class="vt-cat-chev">${icon("chevRight", 16)}</span>
@@ -4090,7 +4146,7 @@ function recentExercisesHTML(stats) {
   return `<p class="vt-section-eyebrow">Recientes</p>
     <div class="vt-recents">${recent.map((e) => {
       const st = stats[e.id];
-      return `<button class="vt-recent" data-a="prog-detail-open" data-id="${e.id}">
+      return `<button class="vt-recent" data-a="prog-detail-open" data-id="${esc(e.id)}">
         <span class="vt-recent-name">${esc(e.name)}</span>
         <span class="vt-recent-value">${st.best !== null ? fmtMark(e.id, st.best, st.metric) : "—"}</span>
         <span class="vt-recent-date">${fmtRelDate(st.lastDate)}</span>
@@ -4170,7 +4226,7 @@ function groupsManagerHTML() {
       ${exerciseGroups.map((g) => `
         <div class="vt-ex-row">
           <div class="vt-ex-row-top">
-            <span class="vt-dotgroup" style="background:${g.color}"></span>
+            <span class="vt-dotgroup" style="background:${isSafeColor(g.color) ? g.color : "var(--text-dim)"}"></span>
             <span class="vt-ex-name">${esc(g.name)}</span>
             <button class="vt-btn-ghost" data-a="group-edit" data-name="${esc(g.name)}" aria-label="Editar">${icon("pencil", 15)}</button>
             ${g.name !== "Custom" ? `<button class="vt-btn-ghost vt-danger" data-a="group-del" data-name="${esc(g.name)}" aria-label="Eliminar">${icon("trash", 15)}</button>` : ""}
@@ -4193,7 +4249,7 @@ function groupModalHTML() {
             <input type="text" class="vt-input" id="grp-name" value="${esc(m.name)}" placeholder="Ej: Espalda" data-i="group-name" autocomplete="off">
           </label>
           <div class="vt-swatches">
-            ${GROUP_PALETTE.map((c) => `<button type="button" class="vt-swatch ${m.color === c ? "is-active" : ""}" data-a="group-color-pick" data-color="${c}" style="background:${c}" aria-label="Elegir color"></button>`).join("")}
+            ${GROUP_PALETTE.map((c) => `<button type="button" class="vt-swatch ${m.color === c ? "is-active" : ""}" data-a="group-color-pick" data-color="${esc(c)}" style="background:${c}" aria-label="Elegir color"></button>`).join("")}
           </div>
         </div>
         <div class="vt-modal-actions">
@@ -4301,7 +4357,7 @@ function exerciseModalHTML() {
           </label>
           <label>Grupo muscular
             <select class="vt-input" id="exm-group" data-c="exm-group">
-              ${groupNames().map((g) => `<option value="${g}" ${m.group === g ? "selected" : ""}>${g}</option>`).join("")}
+              ${groupNames().map((g) => `<option value="${esc(g)}" ${m.group === g ? "selected" : ""}>${esc(g)}</option>`).join("")}
             </select>
           </label>
           <label>Tipo de registro
@@ -4394,7 +4450,7 @@ function pickerRowHTML(ex, stats, current) {
     : sepJoin([st.best !== null ? `Mejor <b>${fmtMark(ex.id, st.best, st.metric)}</b>` : "Sin marca", fmtRelDate(st.lastDate)]);
   const inIt = current.has(ex.id);
   const selected = ui.pickerSelected.includes(ex.id);
-  return `<button class="vt-pick-row ${inIt ? "is-in" : ""} ${selected ? "is-selected" : ""}" data-a="picker-pick" data-id="${ex.id}" ${pickerIsMulti() ? `aria-pressed="${selected}"` : ""}>
+  return `<button class="vt-pick-row ${inIt ? "is-in" : ""} ${selected ? "is-selected" : ""}" data-a="picker-pick" data-id="${esc(ex.id)}" ${pickerIsMulti() ? `aria-pressed="${selected}"` : ""}>
     <span class="vt-pick-text">
       <span class="vt-pick-name">${esc(ex.name)}${inIt ? ` <span class="vt-badge">${ui.picker === "editor" || ui.editingRoutine ? "En la rutina" : "En la sesión"}</span>` : ""}</span>
       <span class="vt-pick-sub">${sub}</span>
@@ -4520,11 +4576,13 @@ function adaptToTypeChange(exId, type, unilateral) {
     if (e.exerciseId !== exId || e.sets.some((st) => st.done)) continue;
     e.sets = e.sets.map(() => defaultSet(type, e.target, null, unilateral));
   }
-  for (const it of ui.editingRoutine?.exercises || []) {
-    if (it.exerciseId !== exId) continue;
-    if (type === "time") it.targetSeconds = num(it.targetSeconds) || 30;
+  const fix = (it) => {
+    if (it.exerciseId !== exId) return;
+    if (type === "time") { it.targetSeconds = num(it.targetSeconds) || 30; delete it.loadMode; delete it.targetPercent; } // en tiempo no hay %1RM
     else it.targetReps = num(it.targetReps) || 10;
-  }
+  };
+  (ui.editingRoutine?.exercises || []).forEach(fix);
+  if (type === "time") { routines.forEach((r) => r.exercises.forEach((it) => { if (!isCircuit(it) && it.exerciseId === exId) { delete it.loadMode; delete it.targetPercent; } })); persistRoutines(); }
 }
 
 function defaultSet(type, target, prevSet, unilateral) {
@@ -4786,14 +4844,14 @@ function finishSession() {
 
     // collapsedIdx y scrollY son solo para recuperar la sesión en curso: no
     // van al historial ni al JSON exportado.
-    const { collapsedIdx, scrollY, player, ...kept } = s;
-    const cleaned = {
-      ...kept,
-      durationSec,
-      exercises: s.exercises
-        .map((e) => isCircuit(e) ? (({ pos, left, ...log }) => ({ ...e, log }))(e.log || CIRCUIT_LOG0()) : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })) // doneAt era solo para la sugerencia de duración
-        .filter((e) => isCircuit(e) ? e.log?.roundsDone > 0 : e.sets.length > 0), // un circuito sin iniciar no cuenta
-    };
+    // runningTimerInfo y explicitlyRemoved tampoco: son del autoguardado y del diff.
+    const { collapsedIdx, scrollY, player, runningTimerInfo, explicitlyRemoved, ...kept } = s;
+    const mapped = s.exercises
+      .map((e) => isCircuit(e) ? (({ pos, left, ...log }) => ({ ...e, log }))(e.log || CIRCUIT_LOG0()) : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })); // doneAt era solo para la sugerencia de duración
+    const kept2 = mapped.map((e) => isCircuit(e) ? e.log?.roundsDone > 0 : e.sets.length > 0); // un circuito sin iniciar no cuenta
+    // Un ejercicio unido a uno que no se hizo deja de estar en superserie.
+    mapped.forEach((e, i) => { if (e.linkPrev && !kept2[i - 1]) e.linkPrev = false; });
+    const cleaned = { ...kept, durationSec, exercises: normalizeLinks(mapped.filter((e, i) => kept2[i])) };
 
     // Diff contra la rutina guardada (si esta sesión vino de una): solo
     // informativo hasta que el usuario confirme sincronizarla desde el resumen.
@@ -4806,7 +4864,7 @@ function finishSession() {
         const finalIds = new Set(exItems(cleaned.exercises).map((e) => e.exerciseId));
         const routineCircuits = new Map(routine.exercises.filter(isCircuit).map((c) => [c.id, c]));
         const conf = (c) => { const { log, ...rest } = c; return JSON.stringify(rest); };
-        const added = [...finalIds].filter((eid) => !originalIds.has(eid))
+        const added = [...finalIds].filter((eid) => !originalIds.has(eid) && map[eid])
           .map((eid) => ({ id: eid, name: map[eid]?.name || "(ejercicio eliminado)" }))
           .concat(cleaned.exercises.filter((c) => isCircuit(c) && !routineCircuits.has(c.id)).map((c) => ({ id: c.id, name: c.name, circuit: c })));
         // Circuito de la rutina con pasos cambiados durante la sesión: "Actualizar el circuito en la rutina".
@@ -4815,7 +4873,9 @@ function finishSession() {
         // "removed" es SOLO lo que se sacó a propósito con el botón de basura
         // durante la sesión (explicitlyRemoved) — no completar un ejercicio
         // (sin tocar ese botón) nunca ofrece "quitarlo" de la rutina.
-        const removed = (s.explicitlyRemoved || []).filter((x) => originalIds.has(x.id));
+        // Sacado a propósito y que NO volvió a la sesión (eliminar y volver a agregar no es quitar).
+        const stillHere = new Set(s.exercises.map(itemKey));
+        const removed = (s.explicitlyRemoved || []).filter((x, i, arr) => originalIds.has(x.id) && !stillHere.has(x.id) && arr.findIndex((y) => y.id === x.id) === i);
         if (added.length > 0 || removed.length > 0 || changed.length > 0) {
           routineDiff = { routineId: routine.id, routineName: routine.name, added, removed, changed };
         }
@@ -4951,7 +5011,7 @@ function statStripHTML(items) {
     const inner = `<span class="vt-strip-label">${it.label}</span>
       <span class="vt-strip-value">${it.value}${it.unit ? `<small>${it.unit}</small>` : ""}</span>`;
     return it.action
-      ? `<button class="vt-strip-cell vt-strip-btn" data-a="${it.action.a}" data-id="${it.action.id}">${inner}</button>`
+      ? `<button class="vt-strip-cell vt-strip-btn" data-a="${it.action.a}" data-id="${esc(it.action.id)}">${inner}</button>`
       : `<div class="vt-strip-cell">${inner}</div>`;
   }).join("")}</div>`;
 }
@@ -5051,7 +5111,7 @@ function sessionSummaryHTML() {
         <span class="vt-record-name">${esc(hit.exerciseName)}</span>
         ${hit.suggestedOneRM ? (sum.appliedUpdates.has(hit.exerciseId)
           ? `<span class="vt-sum-done">${icon("check", 12)} 1RM actualizado</span>`
-          : `<button class="vt-text-btn vt-text-btn-pr" data-a="summary-apply-1rm" data-id="${hit.exerciseId}" data-value="${hit.suggestedOneRM}">1RM → ${fmtNum(hit.suggestedOneRM)} kg</button>`) : ""}
+          : `<button class="vt-text-btn vt-text-btn-pr" data-a="summary-apply-1rm" data-id="${esc(hit.exerciseId)}" data-value="${hit.suggestedOneRM}">1RM → ${fmtNum(hit.suggestedOneRM)} kg</button>`) : ""}
       </div>
       <span class="vt-record-value">${esc(fmtRecordValue(hit))}</span>
     </div>`).join("")}</div>`, "vt-eyebrow-pr");
@@ -5301,7 +5361,7 @@ function buildExportData(kind) {
   if (kind === "sessions")
     return { ...base, sessions, ...exportableExercises(new Set(sessions.flatMap((x) => itemExerciseIds(x.exercises)))) };
   if (kind === "exercises") return { ...base, ...exportableExercises(null) };
-  return { ...base, routines, "routine-folders": routineFolders, sessions, "custom-exercises": exercises, "exercise-groups": exerciseGroups, circuits, settings };
+  return { ...base, routines, "routine-folders": routineFolders, sessions, "custom-exercises": exercises, "exercise-groups": exerciseGroups, circuits, "deleted-exercises": deletedExercises, settings };
 }
 
 // Entrega un JSON como archivo. Con `tryShare`, primero intenta la hoja de
@@ -5333,13 +5393,17 @@ async function exportJSON(kind = "full") {
   const def = EXPORT_KINDS.find((k) => k.id === kind) || EXPORT_KINDS[0];
   const name = `vbprep-${def.file}-${new Date().toISOString().slice(0, 10)}.json`;
   let delivered;
+  const prevExportAt = settings.lastExportAt;
+  if (def.id === "full") settings.lastExportAt = new Date().toISOString(); // antes de armarlo: el respaldo lleva su propia fecha
   try {
     // El respaldo completo siempre se descarga; los parciales intentan compartir.
     delivered = await deliverJSONFile(buildExportData(def.id), name, `VB Prep · ${def.label}`, def.id !== "full");
   } catch (err) {
+    settings.lastExportAt = prevExportAt;
     askAlert("No se pudo generar el archivo.");
     return;
   }
+  if (!delivered && def.id === "full") settings.lastExportAt = prevExportAt;
   // Solo el respaldo COMPLETO cuenta como "último respaldo" (alimenta el
   // recordatorio de Rutinas y el subtítulo de "Exportar datos" en Ajustes).
   if (delivered && def.id === "full") {
@@ -5480,11 +5544,25 @@ async function shareWithMedia(kind, id) {
 // cabecera del mensaje de "compartir como texto", un saludo, etc.). Prueba
 // desde cada "{" hasta la última "}" y se queda con el primero que parsea.
 function extractJSON(text) {
+  // Desde cada "{", busca dónde se cierra ese objeto (contando llaves fuera de
+  // los strings) y prueba esa porción: así un "}" en el texto de después no estorba.
+  const closeAt = (t, start) => {
+    let depth = 0, inStr = false;
+    for (let i = start; i < t.length; i++) {
+      const c = t[i];
+      if (inStr) { if (c === "\\") i++; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) return i;
+    }
+    return -1;
+  };
   const scan = (t) => {
     try { return JSON.parse(t); } catch { /* sigue: puede venir con texto alrededor */ }
-    const end = t.lastIndexOf("}");
-    for (let start = t.indexOf("{"); start !== -1 && start < end; start = t.indexOf("{", start + 1)) {
-      try { return JSON.parse(t.slice(start, end + 1)); } catch { /* prueba con la siguiente llave */ }
+    for (let start = t.indexOf("{"), tries = 0; start !== -1 && tries < 200; start = t.indexOf("{", start + 1), tries++) {
+      const end = closeAt(t, start);
+      if (end < 0) continue;
+      try { const v = JSON.parse(t.slice(start, end + 1)); if (v && typeof v === "object") return v; } catch { /* la siguiente llave */ }
     }
     return null;
   };
@@ -5580,13 +5658,61 @@ function cleanImportedRpe(list) {
 
 // Separado de importJSON(file) para poder reutilizarlo desde "Pegar JSON"
 // (que ya tiene el objeto parseado, sin pasar por FileReader).
+// Una rutina cuya carpeta ya no existe vuelve a "suelta" (si no, quedaba invisible).
+function cleanOrphanFolders() {
+  const ids = new Set(routineFolders.map((f) => f.id));
+  let changed = false;
+  routines.forEach((r) => { if (r.folderId && !ids.has(r.folderId)) { r.folderId = null; changed = true; } });
+  if (changed) persistRoutines();
+}
+
+// Pasada de saneo antes de aplicar un archivo: lo que no tiene la forma
+// esperada (o trae ids que podrían romper el HTML) se descarta y se cuenta.
+const VALID_SET_TYPES = new Set(["warmup", "dropset", "failed"]);
+// "2026-12-01" sin hora es medianoche LOCAL, no UTC; una fecha ilegible es null.
+function normDate(d) {
+  if (typeof d !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]).toISOString();
+  return Number.isNaN(Date.parse(d)) ? null : d;
+}
+function sanitizeImport(data) {
+  let dropped = 0;
+  const keep = (list, ok) => { if (!Array.isArray(list)) return list; const out = list.filter((x) => { const y = !!x && typeof x === "object" && ok(x); if (!y) dropped++; return y; }); return out; };
+  const cleanSets = (sets) => sets.filter((st) => st && typeof st === "object").map((st) => { if (st.setType != null && !VALID_SET_TYPES.has(st.setType)) delete st.setType; return st; });
+  const okItem = (x) => isCircuit(x) || (isSafeId(x.exerciseId) && (x.sets === undefined || Array.isArray(x.sets)));
+  const cleanList = (list) => keep(list, okItem).map((x) => { if (!isCircuit(x) && Array.isArray(x.sets)) x.sets = cleanSets(x.sets); return x; });
+  if (data.exercises && !data["custom-exercises"] && Array.isArray(data.exercises)) data["custom-exercises"] = data.exercises;
+  data["custom-exercises"] = keep(data["custom-exercises"], (e) => isSafeId(e.id) && typeof e.name === "string" && e.name.trim());
+  data["routine-folders"] = keep(data["routine-folders"] || data.routineFolders, (f) => isSafeId(f.id) && typeof f.name === "string");
+  data["exercise-groups"] = keep(data["exercise-groups"], (g) => typeof g.name === "string" && g.name.trim());
+  data.routines = keep(data.routines, (r) => isSafeId(r.id) && Array.isArray(r.exercises) && (typeof r.name === "string" || typeof r.name === "number"));
+  (data.routines || []).forEach((r) => { r.name = String(r.name); r.exercises = cleanList(r.exercises); if (r.folderId != null && !isSafeId(r.folderId)) r.folderId = null; });
+  data.sessions = keep(data.sessions, (x) => isSafeId(x.id) && normDate(x.date) && Array.isArray(x.exercises));
+  (data.sessions || []).forEach((x) => {
+    x.date = normDate(x.date);
+    if (typeof x.routineName !== "string" || !x.routineName.trim()) x.routineName = "Sesión";
+    if (x.routineId != null && !isSafeId(x.routineId)) x.routineId = null;
+    x.exercises = cleanList(x.exercises).map((e) => isCircuit(e) || Array.isArray(e.sets) ? e : { ...e, sets: [] });
+  });
+  data.circuits = keep(data.circuits, (c) => isCircuit(c) && isSafeId(c.id));
+  if (data["deleted-exercises"] && typeof data["deleted-exercises"] === "object")
+    data["deleted-exercises"] = Object.fromEntries(Object.entries(data["deleted-exercises"]).filter(([k, v]) => isSafeId(k) && v && typeof v.name === "string"));
+  return dropped;
+}
+
 function processImportedData(data) {
-  const inExercises = data["custom-exercises"] || data.exercises || null;
-  const inFolders = data["routine-folders"] || data.routineFolders || null;
+  if (!data || typeof data !== "object" || Array.isArray(data)) { askAlert("El archivo no tiene datos de VB Prep."); return; }
+  let dropped;
+  try { dropped = sanitizeImport(data); } catch { askAlert("El archivo no tiene un formato válido."); return; }
+  const droppedNote = dropped ? ` Se descartaron ${dropped} elemento(s) con datos inválidos.` : "";
+  const inExercises = data["custom-exercises"] || null;
+  const inFolders = data["routine-folders"] || null;
   const inGroups = data["exercise-groups"];
   // Respaldo completo = trae sesiones y NO viene marcado como parcial (los
   // archivos de antes de que existiera `kind` son todos completos).
-  const isFull = Array.isArray(data.sessions) && (!data.kind || data.kind === "full");
+  // Sin `kind`: un archivo viejo con sesiones; con "sessions": [] solo si trae settings o exportedAt (A10c).
+  const isFull = Array.isArray(data.sessions) && (data.kind === "full" || (!data.kind && (data.sessions.length > 0 || !!data.settings || !!data.exportedAt)));
   if (Array.isArray(data.sessions)) cleanImportedRpe(data.sessions);
   // Circuitos: se validan (y los que no sirven se descartan) en rutinas, sesiones y guardados.
   for (const r of [...(Array.isArray(data.routines) ? data.routines : []), ...(Array.isArray(data.sessions) ? data.sessions : [])])
@@ -5604,14 +5730,24 @@ function processImportedData(data) {
 
   if (isFull) {
     askConfirm("Este archivo es un respaldo completo: trae también entrenamientos y 1RM. Se REEMPLAZARÁN todos los datos actuales. ¿Continuar?", () => {
-      if (Array.isArray(data.routines)) { routines = data.routines; persistRoutines(); }
-      if (Array.isArray(inFolders)) { routineFolders = inFolders; persistFolders(); }
-      sessions = data.sessions; persistSessions();
-      if (Array.isArray(inExercises) && inExercises.length) { exercises = inExercises; persistExercises(); }
-      if (Array.isArray(inGroups) && inGroups.length) { exerciseGroups = inGroups; migrateGroupColors(exerciseGroups); persistGroups(); } // un respaldo viejo trae los colores viejos
-      if (data.settings) { settings = Object.assign(settings, data.settings); persistSettings(); }
-      if (Array.isArray(data.circuits)) { circuits = data.circuits; persistCircuits(); }
-      askAlert("Respaldo restaurado ✔" + enableGuides());
+      try {
+        if (Array.isArray(data.routines)) { routines = data.routines; persistRoutines(); }
+        routineFolders = Array.isArray(inFolders) ? inFolders : []; persistFolders(); // "reemplazar": lo que no viene queda vacío
+        sessions = [...data.sessions].sort((a, b) => b.date.localeCompare(a.date)); persistSessions();
+        if (Array.isArray(inExercises) && inExercises.length) { exercises = inExercises; persistExercises(); }
+        if (Array.isArray(inGroups) && inGroups.length) {
+          exerciseGroups = []; // colores válidos y sin repetir, uno por uno
+          for (const g of inGroups) exerciseGroups.push({ ...g, color: freeGroupColor(g.color) });
+          migrateGroupColors(exerciseGroups); persistGroups();
+        }
+        const guidesInFile = data.settings && data.settings.exerciseGuides !== undefined;
+        if (data.settings) { settings = Object.assign(settings, data.settings); persistSettings(); }
+        circuits = Array.isArray(data.circuits) ? data.circuits : []; persistCircuits();
+        deletedExercises = data["deleted-exercises"] && typeof data["deleted-exercises"] === "object" ? data["deleted-exercises"] : {}; persistDeleted();
+        cleanOrphanFolders();
+        if (settings.exerciseGuides) mediaLoadKeys();
+        askAlert("Respaldo restaurado ✔" + (guidesInFile ? "" : enableGuides()) + droppedNote);
+      } catch (err) { askAlert("No se pudo restaurar el respaldo: el archivo tiene datos que no se entienden."); }
     }, { label: "Reemplazar datos", danger: true });
     return;
   }
@@ -5630,11 +5766,15 @@ function processImportedData(data) {
     return;
   }
   const apply = async (withSessions) => {
+    try { await applyPartial(withSessions); }
+    catch (err) { askAlert("No se pudo importar todo: el archivo tiene datos que no se entienden. Lo que alcanzó a entrar quedó guardado."); }
+  };
+  const applyPartial = async (withSessions) => {
     let nEx = 0, nRt = 0, nSes = 0;
     if (Array.isArray(inGroups)) {
       // Solo grupos que no existen (por nombre): no pisa los colores propios.
       for (const g of inGroups)
-        if (g?.name && !exerciseGroups.some((x) => x.name === g.name)) exerciseGroups.push({ name: g.name, color: g.color || GROUP_PALETTE[0] });
+        if (g?.name && !exerciseGroups.some((x) => x.name === g.name)) exerciseGroups.push({ name: g.name, color: freeGroupColor(g.color) });
       migrateGroupColors(exerciseGroups);
       persistGroups();
     }
@@ -5687,7 +5827,8 @@ function processImportedData(data) {
     const guidesNote = enableGuides();
     // Imágenes: recién ahora, con el catálogo ya importado (se validan contra él).
     if (data["exercise-media"]) parts.push(`${await importMedia(data["exercise-media"])} imagen(es)`);
-    askAlert(`Importado ✔  Nuevos: ${parts.join(", ")}.${guidesNote}`);
+    cleanOrphanFolders();
+    askAlert(`Importado ✔  Nuevos: ${parts.join(", ")}.${guidesNote}${droppedNote}`);
   };
   if (!hasSessions) { apply(false); return; }
   const n = data.sessions.length;
@@ -6231,12 +6372,15 @@ document.addEventListener("click", (e) => {
       if (r.exercises.length === 0) { askAlert("Agrega al menos un ejercicio."); break; }
       // Modo %1RM exige tener 1RM en el catálogo; el peso nunca se congela en la rutina.
       const mapEx = exMap();
-      const sinRM = r.exercises.find((it) => it.loadMode === "percent" && !(num(mapEx[it.exerciseId]?.oneRM) > 0));
+      const sinRM = r.exercises.find((it) => !isCircuit(it) && it.loadMode === "percent" && exType(it.exerciseId) !== "time" && !(num(mapEx[it.exerciseId]?.oneRM) > 0));
       if (sinRM) {
         askAlert(`"${mapEx[sinRM.exerciseId]?.name || "Un ejercicio"}" está en modo %1RM pero no tiene 1RM definido. Defínelo en el detalle del ejercicio (pestaña Ejercicios).`);
         break;
       }
-      r.exercises.forEach((it) => { if (it.loadMode === "percent") delete it.targetWeight; });
+      r.exercises.forEach((it) => {
+        if (it.loadMode === "percent" && exType(it.exerciseId) === "time") { delete it.loadMode; delete it.targetPercent; }
+        if (it.loadMode === "percent") delete it.targetWeight;
+      });
       const stamped = { id: r.id, name: r.name.trim(), exercises: r.exercises, updatedAt: new Date().toISOString(), folderId: r.folderId ?? null };
       const i = routines.findIndex((x) => x.id === r.id);
       if (i >= 0) routines[i] = stamped; else routines = [stamped, ...routines];
@@ -6264,7 +6408,9 @@ document.addEventListener("click", (e) => {
       // "Guardar cambios" (exercise-editmode-save), comparando contra el
       // array real que sigue intacto.
       const indices = [...ui.selectedExercises];
+      const before = prevMap(ui.exerciseEditDraft);
       indices.slice().sort((a, b) => b - a).forEach((i) => ui.exerciseEditDraft.splice(i, 1));
+      normalizeLinks(ui.exerciseEditDraft, before); // el que quedó sin su compañero de arriba sale de la superserie
       ui.selectedExercises.clear();
       render();
       break;
@@ -6297,8 +6443,8 @@ document.addEventListener("click", (e) => {
       render();
       break;
     case "exercise-editmode-save": {
-      const draft = ui.exerciseEditDraft;
-      const stripOrd = (list) => list.map(({ __ord, ...rest }) => rest);
+      const draft = normalizeLinks(ui.exerciseEditDraft);
+      const stripOrd = (list) => list.map(({ __ord, __replacedFrom, ...rest }) => rest);
 
       if (ui.editingRoutine) {
         ui.editingRoutine.exercises = stripOrd(draft);
@@ -6316,7 +6462,11 @@ document.addEventListener("click", (e) => {
         // se eliminó de verdad, comparado contra el array real (intacto).
         const survivingOrds = new Set(draft.map((it) => it.__ord));
         const removed = original.filter((it, i) => !survivingOrds.has(i));
-        const doneLost = removed.reduce((a, ex) => a + ex.sets.filter((st) => st.done).length, 0);
+        // Reemplazados: siguen en el borrador (mismo __ord) pero ya no son el mismo ejercicio o circuito.
+        const replacedOrds = new Set(draft.filter((it) => it.__ord >= 0 && original[it.__ord] && itemKey(original[it.__ord]) !== itemKey(it)).map((it) => it.__ord));
+        const lostItems = [...removed, ...[...replacedOrds].map((o) => original[o])];
+        const setsLost = lostItems.reduce((a, ex) => a + (isCircuit(ex) ? 0 : ex.sets.filter((st) => st.done).length), 0);
+        const roundsLost = lostItems.reduce((a, ex) => a + (isCircuit(ex) ? num(ex.log?.roundsDone) : 0), 0);
 
         // Mapa índice-original (__ord) → índice-nuevo, para recolocar TODO lo
         // que en `ui` está indexado por exIdx de la sesión (colapsados, notas
@@ -6336,17 +6486,18 @@ document.addEventListener("click", (e) => {
           // no se había tocado todavía (el borrador era descartable).
           if (runningTimer) {
             const newIdx = ordToNewIdx.get(runningTimer.exIdx);
-            if (newIdx === undefined) runningTimer = null;
+            if (newIdx === undefined || replacedOrds.has(runningTimer.exIdx)) runningTimer = null; // su ejercicio ya no está
             else runningTimer.exIdx = newIdx;
           }
           ui.collapsedExercises = remapIdxSet(ui.collapsedExercises);
           ui.openExNotes = remapIdxSet(ui.openExNotes);
           // (el render() de abajo persiste los colapsados ya remapeados)
-          removed.forEach((ex) => {
-            (ui.activeSession.explicitlyRemoved ??= []).push(isCircuit(ex)
-              ? { id: ex.id, name: ex.name, circuit: true }
-              : { id: ex.exerciseId, name: exName(ex.exerciseId) });
-          });
+          // Recién acá (Guardar) se anotan los eliminados y los reemplazados:
+          // si se cancelaba Organizar, no debía quedar rastro.
+          if (ui.activeSession.routineId) {
+            removed.forEach((ex) => (ui.activeSession.explicitlyRemoved ??= []).push(removedEntry(ex)));
+            draft.forEach((it) => { if (it.__replacedFrom) (ui.activeSession.explicitlyRemoved ??= []).push(it.__replacedFrom); });
+          }
           ui.activeSession.exercises = stripOrd(draft);
           ui.exerciseEditMode = false;
           ui.exerciseEditDraft = null;
@@ -6354,8 +6505,11 @@ document.addEventListener("click", (e) => {
           render();
         };
 
-        if (doneLost > 0) {
-          askConfirm(`Vas a perder ${doneLost} serie${doneLost !== 1 ? "s" : ""} marcada${doneLost !== 1 ? "s" : ""} de los ejercicios eliminados. ¿Guardar los cambios de todas formas?`, commit, { label: "Guardar igual", danger: true });
+        if (setsLost > 0 || roundsLost > 0) {
+          const parts = [];
+          if (setsLost) parts.push(`${setsLost} serie${setsLost !== 1 ? "s" : ""} marcada${setsLost !== 1 ? "s" : ""}`);
+          if (roundsLost) parts.push(`${roundsLost} vuelta${roundsLost !== 1 ? "s" : ""} de circuito`);
+          askConfirm(`Vas a perder ${parts.join(" y ")} de lo eliminado o reemplazado. ¿Guardar los cambios de todas formas?`, commit, { label: "Guardar igual", danger: true });
         } else {
           commit();
         }
@@ -6795,10 +6949,13 @@ document.addEventListener("click", (e) => {
       const list = itemsList(), c = list?.[+id];
       if (!c) break;
       askConfirm(`¿Eliminar "${c.name}"${itemsCtx() === "live" ? " de esta sesión" : " de la rutina"}?`, () => {
-        if (itemsCtx() === "live" && ui.activeSession.routineId)
-          (ui.activeSession.explicitlyRemoved ??= []).push({ id: c.id, name: c.name, circuit: true });
+        const ctx = itemsCtx();
+        if (ctx === "live" && ui.activeSession.routineId)
+          (ui.activeSession.explicitlyRemoved ??= []).push(removedEntry(c));
+        const before = prevMap(list);
         list.splice(+id, 1);
-        ui.collapsedExercises = new Set([...ui.collapsedExercises].filter((i) => i !== +id).map((i) => i > +id ? i - 1 : i));
+        normalizeLinks(list, before);
+        shiftAfterRemoval(+id, ctx);
       }, { label: "Eliminar circuito", danger: true });
       break;
     }
@@ -6889,9 +7046,11 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "ex-del": {
-      const usedRoutines = routines.filter((r) => r.exercises.some((x) => x.exerciseId === id));
-      const msg = usedRoutines.length
-        ? `Este ejercicio está en ${usedRoutines.length} rutina(s); también se quitará de ellas. El historial se conserva. ¿Eliminar?`
+      const usedRoutines = routines.filter((r) => itemExerciseIds(r.exercises).includes(id));
+      const usedCircuits = circuits.filter((c) => itemExerciseIds([c]).includes(id));
+      const where = [usedRoutines.length && `${usedRoutines.length} rutina(s)`, usedCircuits.length && `${usedCircuits.length} circuito(s) guardado(s)`].filter(Boolean);
+      const msg = where.length
+        ? `Este ejercicio está en ${where.join(" y ")}; también se quitará de ahí (en los circuitos queda como nombre libre). El historial se conserva. ¿Eliminar?`
         : "¿Eliminar este ejercicio? El historial se conserva.";
       askConfirm(msg, () => {
         const name = exName(id); // antes de sacarlo del catálogo: los pasos de circuitos se quedan con el nombre
@@ -6900,6 +7059,19 @@ document.addEventListener("click", (e) => {
         routines.forEach((r) => unlink(r.exercises));
         unlink(circuits); persistCircuits();
         unlink(ui.activeSession?.exercises || []);
+        sessions.forEach((x) => unlink(x.exercises)); persistSessions();
+        // Editor abierto y sesión en curso: fuera los ítems sueltos (en la sesión, solo si no tenían series hechas).
+        if (ui.editingRoutine) { unlink(ui.editingRoutine.exercises); ui.editingRoutine.exercises = normalizeLinks(ui.editingRoutine.exercises.filter((x) => isCircuit(x) || x.exerciseId !== id)); }
+        if (ui.activeSession) {
+          const list = ui.activeSession.exercises;
+          for (let i = list.length - 1; i >= 0; i--)
+            if (!isCircuit(list[i]) && list[i].exerciseId === id && !list[i].sets.some((st) => st.done)) { list.splice(i, 1); shiftAfterRemoval(i, "live"); }
+          normalizeLinks(list);
+        }
+        // El historial se sigue calculando con su tipo, lado, saltos, grupo y músculos.
+        const gone = exercises.find((x) => x.id === id);
+        if (gone) { deletedExercises[id] = { id, name: gone.name, type: gone.type, unilateral: !!gone.unilateral, countsJumps: countsJumps(gone), group: gone.group, muscles: gone.muscles }; persistDeleted(); }
+        MEDIA_ROLES.forEach((role) => { if (hasMedia(id, role)) mediaDelete(id, role).catch(() => {}); });
         exercises = exercises.filter((x) => x.id !== id);
         persistExercises();
         persistRoutines();
@@ -6926,7 +7098,7 @@ document.addEventListener("click", (e) => {
       const type = document.getElementById("exm-type").value;
       if (!name) { askAlert("Ponle un nombre al ejercicio."); break; }
       const ormVal = num(document.getElementById("exm-onerm")?.value);
-      const oneRM = type !== "time" && ormVal > 0 ? ormVal : undefined;
+      const oneRM = ormVal > 0 ? ormVal : undefined; // en tiempo solo se oculta: no se pierde si vuelve a peso
       const uniVal = document.getElementById("exm-unilateral")?.checked;
       const unilateral = type !== "time" && uniVal ? true : undefined;
       // countsJumps solo se guarda cuando difiere del valor por defecto de su
@@ -7141,11 +7313,9 @@ function pickExercise(id) {
     if (draft && isCircuit(draft[idx])) {
       // Un circuito reemplazado pasa a ser un ejercicio común, con lo de siempre.
       const c = draft[idx];
-      if (ui.activeSession && !ui.editingRoutine && ui.activeSession.routineId)
-        (ui.activeSession.explicitlyRemoved ??= []).push({ id: c.id, name: c.name, circuit: true });
       draft[idx] = ui.editingRoutine
-        ? { __ord: c.__ord, exerciseId: id, targetSets: 3, restSeconds: 90, ...editorTargetFromHistory(id, newType) }
-        : { __ord: c.__ord, exerciseId: id, target: null, restSeconds: 90, linkPrev: false, note: "", sessionNote: "", sets: sessionSetsFromHistory(id, newType, exUnilateral(id)) };
+        ? { __ord: c.__ord, exerciseId: id, targetSets: 3, restSeconds: 0, ...editorTargetFromHistory(id, newType) }
+        : { __ord: c.__ord, __replacedFrom: c.__replacedFrom || removedEntry(c), exerciseId: id, target: null, restSeconds: 0, linkPrev: false, note: "", sessionNote: "", sets: sessionSetsFromHistory(id, newType, exUnilateral(id)) };
     } else if (draft && ui.editingRoutine) {
       const it = draft[idx];
       it.exerciseId = id;
@@ -7162,9 +7332,7 @@ function pickExercise(id) {
       // la sesión solo se detecta el agregado del nuevo, nunca la baja del
       // viejo. En sesión libre (routineId null) no hay rutina que sincronizar,
       // no hace falta.
-      if (ui.activeSession.routineId) {
-        (ui.activeSession.explicitlyRemoved ??= []).push({ id: e.exerciseId, name: exName(e.exerciseId) });
-      }
+      e.__replacedFrom ||= removedEntry(e); // se pasa a explicitlyRemoved recién al Guardar
       e.exerciseId = id;
       e.target = null;
       e.sets = sessionSetsFromHistory(id, newType, exUnilateral(id));
@@ -7649,6 +7817,7 @@ render();
 appReady = true;
 notifySaveFailure(); // por si save() ya falló durante la carga
 if (settings.exerciseGuides) mediaLoadKeys(); // apagadas: IndexedDB ni se abre
+cleanOrphanFolders();
 if (restoreScrollY) requestAnimationFrame(() => window.scrollTo(0, restoreScrollY));
 
 // Pide al navegador que no borre los datos de la app por falta de espacio
