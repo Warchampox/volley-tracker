@@ -533,8 +533,12 @@ Patrones (reutilizar, no inventar variantes):
   va en z-index 61 (encima del resumen, que está en 60).
 - El reproductor de circuitos está en `DIALOG_SEL`: la sesión de atrás queda
   inerte, el foco va al reproductor y Escape = Salir (con confirmación).
-- Pendientes de decisión de Martín: C13 ("Saltar" hasta el final cuenta todas
-  las vueltas como hechas) y D12 (labels del reproductor en mayúscula).
+- Decisiones de Martín (2026-12-16): una vuelta con un paso de ejercicio
+  saltado ("Saltar") NO cuenta en `roundsDone` (saltar un descanso o el
+  "Prepárate" no la anula; "Listo" es hacer el paso; volver con "Atrás" a esa
+  vuelta la deja contar de nuevo). Las etiquetas del reproductor ("Tiempo",
+  "Repeticiones", "Descanso", "Circuito completo") siguen la regla de
+  mayúsculas de la app: sin mayúscula forzada.
 
 ## Circuitos (2026-12-10)
 - Modelo: un circuito es un ítem más de `routine.exercises` y

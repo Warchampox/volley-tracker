@@ -1848,3 +1848,10 @@ Entradas nuevas al final. No reescribir lo anterior.
   (reemplazar y cancelar, eliminar A1, eliminar circuito), eliminar un
   unilateral con historial (volumen igual), circuito con recarga y ✕,
   cronómetro y descanso tras recargar. Sin errores de consola.
+- Decisiones de Martín aplicadas: C13 "Saltar" un paso de ejercicio hace que
+  esa vuelta no cuente (descansos y "Prepárate" sí se pueden saltar; "Listo"
+  y "Saltar" ahora son acciones distintas; "Atrás" a esa vuelta la rehabilita;
+  las saltadas viajan en `log.skipped` mientras está a medias y no llegan al
+  historial). D12 etiquetas del reproductor sin mayúscula forzada. Verificado:
+  2 vueltas con la plancha saltada en la segunda → "1 de 2 vueltas".
+  sw.js → vbprep-v46.

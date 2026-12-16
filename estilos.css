@@ -1802,7 +1802,7 @@ input[type="file"] { display: none; }
 .vt-pl-segs i.is-done { background: var(--blue); }
 .vt-pl-segs i.is-now { background: var(--blue-text); }
 .vt-pl-now { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; min-height: 0; }
-.vt-pl-lbl { margin: 0; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: var(--track); color: var(--text-dim); }
+.vt-pl-lbl { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); } /* "Tiempo", "Repeticiones": sin mayúscula forzada (decisión de Martín, 2026-12-16) */
 .vt-pl-name { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-player-name); font-weight: 700; line-height: 1.15; text-wrap: balance; }
 .vt-pl-side { margin: 0; color: var(--blue-text); font-weight: 600; }
 .vt-pl-big { margin: var(--sp-4) 0 0; font-size: var(--fs-player-big); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
