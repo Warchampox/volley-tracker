@@ -821,18 +821,20 @@ const sessionCircuit = (c) => ({ ...deepClone(c), log: CIRCUIT_LOG0() });
 
 // Duración estimada en segundos: tiempos + 3 s por repetición (× 2 si es cada
 // lado), más el descanso entre pasos y entre vueltas.
+// ¿Va el descanso entre pasos entre el paso i y el siguiente? No al lado de un paso "Descanso".
+const restAfterStep = (c, i) => num(c.restBetweenSteps) > 0 && i < c.steps.length - 1 && !isRestStep(c.steps[i]) && !isRestStep(c.steps[i + 1]);
 function circuitSeconds(c) {
   const stepSec = (st) => (st.mode === "reps" ? num(st.reps) * 3 : num(st.seconds)) * (st.eachSide ? 2 : 1);
-  const perRound = c.steps.reduce((a, st) => a + stepSec(st), 0) + Math.max(0, c.steps.length - 1) * num(c.restBetweenSteps);
+  const perRound = c.steps.reduce((a, st, i) => a + stepSec(st) + (restAfterStep(c, i) ? num(c.restBetweenSteps) : 0), 0);
   return perRound * c.rounds + Math.max(0, c.rounds - 1) * num(c.restBetweenRounds);
 }
 // Una frase, no una cadena con "·": "2 vueltas, 1 min de descanso entre vueltas. Unos 7 min."
 function circuitSummary(c) {
   const rests = [];
-  if (num(c.restBetweenRounds) > 0) rests.push(`${restWords(num(c.restBetweenRounds))} de descanso entre vueltas`);
+  if (num(c.restBetweenRounds) > 0 && c.rounds > 1) rests.push(`${restWords(num(c.restBetweenRounds))} de descanso entre vueltas`);
   if (num(c.restBetweenSteps) > 0) rests.push(`${restWords(num(c.restBetweenSteps))} entre pasos`);
-  const min = Math.max(1, Math.round(circuitSeconds(c) / 60));
-  return `${c.rounds} vuelta${c.rounds !== 1 ? "s" : ""}${rests.length ? `, ${rests.join(" y ")}` : ""}. Unos ${min} min.`;
+  const sec = circuitSeconds(c);
+  return `${c.rounds} vuelta${c.rounds !== 1 ? "s" : ""}${rests.length ? `, ${rests.join(" y ")}` : ""}. ${sec < 120 ? "Menos de 2 min." : `Unos ${Math.round(sec / 60)} min.`}`;
 }
 
 // Filas de pasos: nombre a la izquierda, valor a la derecha y "cada lado" debajo.
@@ -950,6 +952,8 @@ function circuitSheetHTML() {
           <button class="vt-text-btn vt-howto-link" data-a="cir-step-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Agregar paso</button>
           <button class="vt-text-btn vt-howto-link" data-a="cir-rest-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Descanso</button>
         </div>
+        <label class="vt-cir-field vt-cir-savetpl"><span>Guardar en mis circuitos</span>
+          <input type="checkbox" class="vt-switch" data-c="cir-save-tpl" ${cs.saveTpl ? "checked" : ""} autocomplete="off"></label>
       </div>`;
   }
   return `<div class="vt-modal-backdrop" data-a="cir-backdrop">
@@ -959,6 +963,15 @@ function circuitSheetHTML() {
 const stepperHTML = (a, value) => `<span class="vt-stepper">
     <button data-a="${a}" data-d="-1" aria-label="Menos">−</button><b class="vt-num">${value}</b><button data-a="${a}" data-d="1" aria-label="Más">+</button></span>`;
 
+// Agrega un circuito nuevo donde corresponde: al borrador si Organizar está
+// abierto, si no a la rutina del editor o a la sesión (con su log en cero).
+function insertCircuit(ctx, c) {
+  const item = ctx === "live" ? sessionCircuit(c) : c;
+  if (ui.exerciseEditMode && ui.exerciseEditDraft) ui.exerciseEditDraft.push({ ...item, __ord: nextDraftOrd-- });
+  else itemsList(ctx)?.push(item);
+  return item;
+}
+
 // Guarda el borrador del circuito en la lista (rutina o sesión) y cierra la hoja.
 function commitCircuitSheet() {
   const cs = ui.circuitSheet;
@@ -967,29 +980,47 @@ function commitCircuitSheet() {
   c.name = c.name.trim() || "Circuito";
   const list = itemsList(cs.ctx);
   if (!list) { ui.circuitSheet = null; return true; }
-  if (cs.idx == null) list.push(cs.ctx === "live" ? sessionCircuit(c) : c);
+  let item;
+  if (cs.idx == null) item = insertCircuit(cs.ctx, c);
   else {
     const old = list[cs.idx];
-    list[cs.idx] = cs.ctx === "live" ? { ...c, log: old?.log || CIRCUIT_LOG0() } : c;
+    item = c;
+    if (cs.ctx === "live") {
+      const log = { ...(old?.log || CIRCUIT_LOG0()) };
+      log.roundsDone = Math.min(num(log.roundsDone), c.rounds);
+      log.completed = log.roundsDone >= c.rounds && log.roundsDone > 0;
+      const conf = (x) => JSON.stringify([x.steps, x.rounds, x.restBetweenRounds, x.restBetweenSteps]);
+      if (old && conf(old) !== conf(c)) { delete log.pos; delete log.left; } // otra secuencia: el paso guardado ya no sirve
+      if (!log.completed) ui.collapsedExercises.delete(cs.idx);
+      item = { ...c, log };
+    }
+    list[cs.idx] = item;
   }
+  const saveTpl = cs.saveTpl;
   ui.circuitSheet = null;
+  if (saveTpl) saveCircuitTemplate(item);
   return true;
 }
 
 // Plantilla para reusar: sin `log`, en la llave "circuits". Mismo nombre = pregunta.
 function saveCircuitTemplate(c) {
-  const { log, ...tpl } = deepClone(c);
-  const same = circuits.findIndex((x) => x.name.trim().toLowerCase() === tpl.name.trim().toLowerCase());
+  const { log, templateId, ...tpl } = deepClone(c);
+  // Si vino de una plantilla que sigue existiendo, se actualiza esa (no se crea otra).
+  const own = templateId ? circuits.findIndex((x) => x.id === templateId) : -1;
+  const same = own >= 0 ? own : circuits.findIndex((x) => x.name.trim().toLowerCase() === tpl.name.trim().toLowerCase());
   const put = () => {
-    if (same >= 0) circuits[same] = { ...tpl, id: circuits[same].id };
-    else circuits.push({ ...tpl, id: uid("cirt") });
+    const id = same >= 0 ? circuits[same].id : uid("cirt");
+    if (same >= 0) circuits[same] = { ...tpl, id }; else circuits.push({ ...tpl, id });
+    c.templateId = id; // el circuito queda unido a su plantilla
     persistCircuits();
-    showPillToast("Circuito guardado para reusar");
+    showPillToast("Circuito guardado en tus circuitos");
     render();
   };
-  if (same >= 0) askConfirm(`Ya hay un circuito guardado llamado "${circuits[same].name}". ¿Reemplazarlo?`, put, { label: "Reemplazar" });
+  if (same >= 0 && own < 0) askConfirm(`Ya hay un circuito guardado llamado "${circuits[same].name}". ¿Reemplazarlo?`, put, { label: "Reemplazar" });
   else put();
 }
+// Copia de una plantilla para una rutina o sesión: ids nuevos y unida a su plantilla.
+const circuitFromTemplate = (tpl) => ({ ...copyCircuit(tpl), templateId: tpl.id });
 
 function savedCircuitsSheetHTML() {
   return `<div class="vt-modal-backdrop" data-a="saved-circuits-close">
@@ -1021,7 +1052,8 @@ function renameCircuitHTML() {
    contra el inicio del paso (nunca contando ticks): si el teléfono bloquea la
    pantalla, al volver se avanza lo que corresponda. Estado en
    ui.activeSession.player = {idx, pos, stepStart, paused, pausedLeft,
-   openedAt, done} — viaja en active-session; al recargar vuelve en pausa. */
+   runMs, runSince, done} — viaja en active-session; al recargar vuelve en pausa.
+   runMs + (ahora − runSince) es el tiempo real corriendo: sin pausas ni app cerrada. */
 const PREP_SECONDS = 5;
 
 // Secuencia expandida: "Prepárate", cada lado como dos pasos, descanso entre
@@ -1034,7 +1066,7 @@ function circuitSequence(c) {
         seconds: Math.max(1, num(st.seconds)), reps: num(st.reps), round: r };
       if (st.eachSide) seq.push({ ...base, side: "derecho" }, { ...base, side: "izquierdo" });
       else seq.push(base);
-      if (i < c.steps.length - 1 && num(c.restBetweenSteps) > 0)
+      if (restAfterStep(c, i))
         seq.push({ kind: "rest", name: "Descanso", mode: "time", seconds: num(c.restBetweenSteps), round: r });
     });
     seq[seq.length - 1].endsRound = true; // la vuelta cuenta como hecha al terminar este paso
@@ -1044,6 +1076,7 @@ function circuitSequence(c) {
   return seq;
 }
 const roundsBefore = (seq, pos) => seq.slice(0, pos).filter((x) => x.endsRound).length;
+const runTotal = (p, now = Date.now()) => num(p.runMs) + (p.runSince ? now - p.runSince : 0);
 const playerCircuit = () => { const p = ui.activeSession?.player; return p ? ui.activeSession.exercises[p.idx] : null; };
 // Milisegundos que le quedan al paso de tiempo actual.
 function playerLeftMs(p, step) {
@@ -1057,11 +1090,14 @@ function openPlayer(idx) {
   c.log ||= CIRCUIT_LOG0();
   c.log.startedAt ||= new Date().toISOString();
   const seq = circuitSequence(c);
-  const pos = Math.min(num(c.log.pos), seq.length - 1);
+  // Sin `pos` (se editó el circuito) pero con vueltas hechas: sigue en la vuelta siguiente.
+  const nextRound = c.log.roundsDone > 0 ? seq.findIndex((x) => x.kind !== "prep" && x.round === c.log.roundsDone + 1) : 0;
+  const pos = Math.min(c.log.pos != null ? num(c.log.pos) : Math.max(0, nextRound), seq.length - 1);
   const step = seq[pos];
   // Continuar: el paso donde quedó, con el tiempo que le quedaba.
   const left = num(c.log.left) > 0 && step.mode === "time" ? Math.min(c.log.left, step.seconds * 1000) : step.seconds * 1000;
-  ui.activeSession.player = { idx, pos, stepStart: Date.now() - (step.seconds * 1000 - left), paused: false, pausedLeft: null, openedAt: Date.now(), done: false };
+  // runMs + (ahora − runSince) = tiempo real corriendo en esta apertura (sin pausas ni app cerrada).
+  ui.activeSession.player = { idx, pos, stepStart: Date.now() - (step.seconds * 1000 - left), paused: false, pausedLeft: null, runMs: 0, runSince: Date.now(), done: false };
   stopRest();
   stepStarted(step, true);
   render();
@@ -1074,6 +1110,9 @@ function stepStarted(step, first) {
   if (!first || step.kind !== "prep") blip(step.kind === "rest" ? 520 : 880, 0.18);
   if (settings.vibrate) navigator.vibrate?.(30);
   playerBeepSecond = null;
+  // Para recargar justo después del cambio: el tiempo real del paso NUEVO.
+  p.leftSnapshot = playerLeftMs(p, step); p.savedAt = Date.now();
+  announce(`${step.kind === "prep" ? "Prepárate" : step.kind === "rest" ? "Descanso" : step.name}${step.side ? `, lado ${step.side}` : ""}`);
   persistActiveSession();
 }
 
@@ -1088,11 +1127,12 @@ function playerGo(pos) {
   render();
 }
 
-function finishPlayer() {
+function finishPlayer(endAt = Date.now()) {
   const p = ui.activeSession.player, c = playerCircuit();
   c.log.roundsDone = c.rounds;
   c.log.completed = true;
-  c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + (Date.now() - p.openedAt) / 1000);
+  c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + runTotal(p, endAt) / 1000);
+  p.runMs = 0; p.runSince = null;
   delete c.log.pos; delete c.log.left;
   p.done = true;
   beep();
@@ -1109,7 +1149,7 @@ function closePlayer() {
     const seq = circuitSequence(c);
     c.log.pos = p.pos;
     c.log.left = playerLeftMs(p, seq[p.pos]) ?? 0;
-    c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + (Date.now() - p.openedAt) / 1000);
+    c.log.elapsedSec = Math.round(num(c.log.elapsedSec) + runTotal(p) / 1000);
   } else ui.collapsedExercises.add(p.idx);
   delete ui.activeSession.player;
   releaseWakeLock();
@@ -1129,7 +1169,7 @@ function playerCatchUp() {
     if (Date.now() < end) break;
     p.pos++; p.stepStart = end; moved = true;
   }
-  if (p.pos >= seq.length) { finishPlayer(); return true; }
+  if (p.pos >= seq.length) { finishPlayer(p.stepStart); return true; } // termina con el final real del último paso
   if (moved) { stepStarted(seq[p.pos]); render(); }
   return moved;
 }
@@ -1153,7 +1193,7 @@ function playerTick() {
   const left = playerLeftMs(p, step);
   const secs = Math.max(0, Math.ceil(left / 1000));
   const big = document.getElementById("pl-big"), bar = document.getElementById("pl-bar");
-  if (big) big.textContent = fmtBigSecs(secs);
+  if (big && big.textContent !== fmtBigSecs(secs)) big.textContent = fmtBigSecs(secs);
   if (bar) bar.style.width = `${Math.min(100, 100 * (1 - left / (step.seconds * 1000)))}%`;
   if (secs >= 1 && secs <= 3 && secs !== playerBeepSecond) { playerBeepSecond = secs; blip(660, 0.08); }
   // Para recargar en el mismo punto: el tiempo que queda, cada ~2 s.
@@ -1162,10 +1202,17 @@ function playerTick() {
 const fmtBigSecs = (sec) => sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : String(sec);
 
 // Pantalla encendida mientras corre (no en pausa). Sin la API, no pasa nada.
-let wakeLock = null;
+let wakeLock = null, wakeLockPending = false;
+const wakeLockWanted = () => { const p = ui.activeSession?.player; return !!p && !p.done && !p.paused && document.visibilityState === "visible"; };
 async function requestWakeLock() {
-  if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
-  try { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } catch { wakeLock = null; }
+  if (wakeLock || wakeLockPending || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  wakeLockPending = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!wakeLockWanted()) { lock.release().catch(() => {}); return; } // se pausó o cerró mientras se pedía
+    wakeLock = lock;
+    wakeLock.addEventListener("release", () => { wakeLock = null; });
+  } catch { wakeLock = null; } finally { wakeLockPending = false; }
 }
 function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 document.addEventListener("visibilitychange", () => {
@@ -1189,7 +1236,9 @@ function playerHTML() {
   const nextStep = seq.slice(p.pos + 1)[0];
   const left = playerLeftMs(p, step);
   const label = step.kind === "prep" ? "Empieza en" : step.kind === "rest" ? "Descanso" : step.mode === "time" ? "Tiempo" : "Repeticiones";
-  const segs = seq.slice(1).map((x, j) => `<i class="${j + 1 < p.pos ? "is-done" : j + 1 === p.pos ? "is-now" : ""}"></i>`).join("");
+  const segs = seq.length - 1 > 40 // con muchas vueltas, un segmento por vuelta para que no se desborde
+    ? Array.from({ length: c.rounds }, (_, r) => `<i class="${r + 1 < (step.round || 1) ? "is-done" : r + 1 === (step.round || 1) && step.kind !== "prep" ? "is-now" : ""}"></i>`).join("")
+    : seq.slice(1).map((x, j) => `<i class="${j + 1 < p.pos ? "is-done" : j + 1 === p.pos ? "is-now" : ""}"></i>`).join("");
   const time = step.mode === "time";
   return `<div class="vt-player" role="dialog" aria-label="Circuito: ${esc(c.name)}">
     <div class="vt-pl-top">
@@ -1197,7 +1246,7 @@ function playerHTML() {
       <button class="vt-pl-x" data-a="player-exit" aria-label="Salir del circuito">${icon("x", 22)}</button>
     </div>
     <div class="vt-pl-segs" aria-hidden="true">${segs}</div>
-    <div class="vt-pl-now" aria-live="polite">
+    <div class="vt-pl-now">
       <p class="vt-pl-lbl">${label}</p>
       <h2 class="vt-pl-name">${esc(step.name)}</h2>
       ${step.side ? `<p class="vt-pl-side">Lado ${step.side}</p>` : ""}
@@ -1829,7 +1878,7 @@ function removeSetAnimated(exI, setI) {
 // render(): marca el de más arriba como diálogo, deja inerte todo lo de
 // atrás, mueve el foco adentro al abrir y lo devuelve al botón que lo abrió
 // al cerrar. Tab queda encerrado y Escape cierra (keydown, más abajo).
-const DIALOG_SEL = ".vt-modal-backdrop, .vt-summary-overlay, .vt-popover-backdrop";
+const DIALOG_SEL = ".vt-player, .vt-modal-backdrop, .vt-summary-overlay, .vt-popover-backdrop";
 const FOCUSABLE_SEL = 'button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 let dialogReturnKey = null; // controlKey del botón que abrió el diálogo
 let lastClickKey = null;    // controlKey del último control tocado (Safari no enfoca botones al tocarlos)
@@ -1885,6 +1934,7 @@ document.addEventListener("keydown", (e) => {
     // Misma acción que tocar el fondo (cancelar / cerrar). El resumen de
     // sesión no tiene fondo: se cierra solo con "Listo".
     if (top.matches(".vt-modal-backdrop[data-a], .vt-popover-backdrop[data-a]")) { e.preventDefault(); top.click(); }
+    else if (top.matches(".vt-player") && !ui.activeSession?.player?.done) { e.preventDefault(); askConfirm("¿Salir del circuito? El avance queda guardado", closePlayer, { label: "Salir" }); }
     return;
   }
   if (e.key !== "Tab") return;
@@ -3385,7 +3435,7 @@ function muscleSets(sessionList) {
         if (!n) continue;
         for (const st of e.steps) {
           const sx = map[st.exerciseId];
-          if (!sx || countsJumps(sx)) continue;
+          if (!sx || (st.mode === "reps" && countsJumps(sx))) continue; // en reps cuenta como saltos; en tiempo, al mapa
           if (!sx.muscles) { unassigned += n; continue; }
           counted += n;
           sx.muscles.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
@@ -4460,10 +4510,26 @@ function pickerRowHTML(ex, stats, current) {
 }
 
 function pickerListHTML() {
-  return ((ui.picker === "editor" || ui.picker === "session") && !ui.exerciseEditMode
+  return (ui.picker === "editor" || ui.picker === "session"
     ? `<button class="vt-modal-row vt-picker-circuit" data-a="circuit-add-open">${icon("plus", 16)} Agregar circuito</button>` : "")
     + pickerExercisesHTML();
 }
+
+// "Circuitos guardados" en el selector (editor y sesión): fila con nombre,
+// resumen y acento azul. La búsqueda también los filtra.
+function pickerCircuitsHTML(q) {
+  if (!(ui.picker === "editor" || ui.picker === "session") || ui.pickerGroup) return "";
+  const list = circuits.filter((c) => !q || normalizeName(c.name).includes(normalizeName(q).trim()));
+  if (!list.length) return "";
+  return `<section><p class="vt-picker-sec" style="--sec-color:var(--blue)">Circuitos guardados</p>${list.map((c) => {
+    const selected = ui.pickerSelected.includes(c.id);
+    return `<button class="vt-pick-row vt-pick-cir ${selected ? "is-selected" : ""}" data-a="picker-pick" data-id="${esc(c.id)}" aria-pressed="${selected}">
+      <span class="vt-pick-text"><span class="vt-pick-name">${esc(c.name)}</span><span class="vt-pick-sub">${esc(circuitSummary(c))}</span></span>
+      <span class="vt-select-circle ${selected ? "is-on" : ""}" aria-hidden="true"></span>
+    </button>`;
+  }).join("")}</section>`;
+}
+const isTemplateId = (id) => circuits.some((c) => c.id === id);
 
 function pickerExercisesHTML() {
   const q = ui.pickerQuery.trim().toLowerCase();
@@ -4485,7 +4551,8 @@ function pickerExercisesHTML() {
   // Buscando: una sola lista de resultados, y al final "+ Crear" si no hay uno igual.
   if (q) {
     const found = pool.filter((e) => e.name.toLowerCase().includes(q));
-    let html = rows(found) || `<p class="vt-muted vt-modal-note">Sin resultados.</p>`;
+    const cirHTML = pickerCircuitsHTML(ui.pickerQuery.trim());
+    let html = (rows(found) || (cirHTML ? "" : `<p class="vt-muted vt-modal-note">Sin resultados.</p>`)) + cirHTML;
     if (ui.picker !== "detail" && !found.some((e) => e.name.toLowerCase() === q))
       html += `<button class="vt-pick-create" data-a="picker-create">+ Crear "${esc(ui.pickerQuery.trim())}"</button>`;
     return html;
@@ -4494,6 +4561,7 @@ function pickerExercisesHTML() {
   const recent = ui.pickerGroup ? [] : pool.filter((e) => stats[e.id] && !current.has(e.id))
     .sort((a, b) => stats[b.id].lastDate.localeCompare(stats[a.id].lastDate)).slice(0, 4);
   return section("Recientes", "var(--text-dim)", recent)
+    + pickerCircuitsHTML("")
     + exerciseGroups.map((g) => section(g.name, g.color, pool.filter((e) => e.group === g.name))).join("")
     + section("Otros", null, pool.filter((e) => !exerciseGroups.some((g) => g.name === e.group)));
 }
@@ -4928,7 +4996,8 @@ function finishSession() {
     const start = new Date(s.date).getTime();
     const rawSec = Math.round((Date.now() - start) / 1000);
     if (rawSec <= 2.5 * 3600) { save(rawSec); return; }
-    const lastDone = Math.max(0, ...exItems(s.exercises).flatMap((e) => e.sets.filter((st) => st.done && st.doneAt).map((st) => st.doneAt)));
+    const lastDone = Math.max(0, ...exItems(s.exercises).flatMap((e) => e.sets.filter((st) => st.done && st.doneAt).map((st) => st.doneAt)),
+      ...s.exercises.filter((c) => isCircuit(c) && c.log?.startedAt).map((c) => Date.parse(c.log.startedAt) + num(c.log.elapsedSec) * 1000));
     ui.durationDialog = {
       mode: "finish", rawSec,
       minutes: Math.max(1, Math.round((lastDone > start ? lastDone - start : rawSec * 1000) / 60000)),
@@ -4939,7 +5008,8 @@ function finishSession() {
 
   const unchecked = total - done;
   if (unchecked > 0) {
-    askConfirm(`Hay ${unchecked} serie${unchecked !== 1 ? "s" : ""} sin marcar que se descartará${unchecked !== 1 ? "n" : ""}. ¿Finalizar y guardar ${done === 1 ? "la serie marcada" : `las ${done} marcadas`}?`, withDuration, { label: "Finalizar y guardar" });
+    const what = [done && (done === 1 ? "la serie marcada" : `las ${done} series marcadas`), rounds && `${rounds === 1 ? "la vuelta" : `las ${rounds} vueltas`} de circuito`].filter(Boolean);
+    askConfirm(`Hay ${unchecked} serie${unchecked !== 1 ? "s" : ""} sin marcar que se descartará${unchecked !== 1 ? "n" : ""}. ¿Finalizar y guardar ${what.join(" y ")}?`, withDuration, { label: "Finalizar y guardar" });
   } else {
     withDuration();
   }
@@ -6265,7 +6335,7 @@ document.addEventListener("click", (e) => {
       const r = id === PRACTICE_ID ? (tutorial ? PRACTICE_ROUTINE : null) : routines.find((x) => x.id === id);
       if (r) {
         const start = () => {
-          runningTimer = null; // no arrastrar el cronómetro de una sesión que se está reemplazando
+          runningTimer = null; stopRest(); // no arrastrar el cronómetro ni el descanso de la sesión que se reemplaza
           ui.activeSession = buildSessionFromRoutine(r);
           if (r === PRACTICE_ROUTINE) ui.activeSession.practice = true; // ver Tutorial
           ui.sessionMinimized = false;
@@ -6521,6 +6591,12 @@ document.addEventListener("click", (e) => {
     case "picker-open": ui.picker = el.dataset.ctx; ui.pickerQuery = ""; ui.pickerGroup = null; ui.pickerSelected = []; render(); break;
     case "picker-close": ui.picker = null; ui.pickerSelected = []; render(); break; // si venía de la hoja de destacados, esa sigue abierta debajo
     case "picker-pick":
+      if (isTemplateId(id) && !ui.pickerSelected.length) { // circuito guardado sin otros elegidos: se agrega directo
+        insertCircuit(ui.picker === "editor" ? "editor" : "live", circuitFromTemplate(circuits.find((c) => c.id === id)));
+        ui.picker = null; ui.pickerQuery = ""; ui.pickerSelected = [];
+        render();
+        break;
+      }
       if (pickerIsMulti()) { // marca / desmarca, en el orden en que se toca
         const i = ui.pickerSelected.indexOf(id);
         i >= 0 ? ui.pickerSelected.splice(i, 1) : ui.pickerSelected.push(id);
@@ -6530,7 +6606,11 @@ document.addEventListener("click", (e) => {
     case "picker-group": ui.pickerGroup = el.dataset.group || null; refreshPicker(); break;
     case "picker-add": {
       const ids = ui.pickerSelected;
-      ids.forEach(addExerciseFromPicker);
+      ids.forEach((x) => { // en el orden de toque, circuitos guardados incluidos
+        const tpl = circuits.find((c) => c.id === x);
+        if (tpl) insertCircuit(ui.picker === "editor" ? "editor" : "live", circuitFromTemplate(tpl));
+        else addExerciseFromPicker(x);
+      });
       ui.picker = null; ui.pickerQuery = ""; ui.pickerSelected = [];
       render();
       announce(`${ids.length} ejercicio${ids.length !== 1 ? "s" : ""} agregado${ids.length !== 1 ? "s" : ""}`);
@@ -6556,7 +6636,7 @@ document.addEventListener("click", (e) => {
     /* Sesión activa */
     case "train-free": {
       const start = () => {
-        runningTimer = null; // no arrastrar el cronómetro de una sesión que se está reemplazando
+        runningTimer = null; stopRest(); // no arrastrar el cronómetro ni el descanso de la sesión que se reemplaza
         ui.activeSession = { id: uid("ses"), routineId: null, routineName: `Sesión libre ${fmtDateShort(new Date())}`, date: new Date().toISOString(), explicitlyRemoved: [], exercises: [] };
         ui.sessionMinimized = false;
         ui.openExNotes.clear();
@@ -6811,7 +6891,7 @@ document.addEventListener("click", (e) => {
       const past = sessions.find((s) => s.id === id);
       if (past) {
         const start = () => {
-          runningTimer = null; // no arrastrar el cronómetro de una sesión que se está reemplazando
+          runningTimer = null; stopRest(); // no arrastrar el cronómetro ni el descanso de la sesión que se reemplaza
           ui.activeSession = buildSessionFromPastSession(past);
           ui.sessionMinimized = false;
           ui.openExNotes.clear();
@@ -6918,7 +6998,7 @@ document.addEventListener("click", (e) => {
       ui.picker = null; ui.pickerQuery = ""; ui.pickerSelected = [];
       render();
       break;
-    case "cir-empty": ui.circuitSheet = { ...ui.circuitSheet, view: "main", draft: newCircuit() }; render(); break;
+    case "cir-empty": ui.circuitSheet = { ...ui.circuitSheet, view: "main", draft: newCircuit(), saveTpl: true }; render(); break;
     case "cir-intervals": ui.circuitSheet = { ...ui.circuitSheet, view: "intervals", iv: { work: 40, rest: 20, rounds: 8, exerciseId: null } }; render(); break;
     case "iv-rounds": ui.circuitSheet.iv.rounds = Math.min(20, Math.max(1, ui.circuitSheet.iv.rounds + +el.dataset.d)); render(); break;
     case "iv-create": { // 40/20 × 8: un paso de trabajo y el descanso va entre vueltas
@@ -6927,21 +7007,20 @@ document.addEventListener("click", (e) => {
       const c = newCircuit(`Intervalos ${work}/${rest} × ${iv.rounds}`);
       c.rounds = iv.rounds; c.restBetweenRounds = rest;
       c.steps = [newStep({ exerciseId: iv.exerciseId || null, label: iv.exerciseId ? "" : "Trabajo", seconds: work })];
-      ui.circuitSheet = { ...ui.circuitSheet, view: "main", draft: c };
+      ui.circuitSheet = { ...ui.circuitSheet, view: "main", draft: c, saveTpl: true };
       render();
       break;
     }
     case "cir-use-saved": {
       const tpl = circuits.find((c) => c.id === id);
-      const list = itemsList(ui.circuitSheet.ctx);
-      if (tpl && list) list.push(ui.circuitSheet.ctx === "live" ? sessionCircuit(copyCircuit(tpl)) : copyCircuit(tpl));
+      if (tpl) insertCircuit(ui.circuitSheet.ctx, circuitFromTemplate(tpl));
       ui.circuitSheet = null;
       render();
       break;
     }
     case "circuit-edit": {
       const c = itemsList()?.[+id];
-      if (c) { const { log, ...draft } = deepClone(c); ui.circuitSheet = { ctx: itemsCtx(), idx: +id, view: "main", draft }; render(); }
+      if (c) { const { log, ...draft } = deepClone(c); ui.circuitSheet = { ctx: itemsCtx(), idx: +id, view: "main", draft, saveTpl: false }; render(); }
       break;
     }
     case "circuit-save-template": { const c = itemsList()?.[+id]; if (c) saveCircuitTemplate(c); break; }
@@ -6966,8 +7045,9 @@ document.addEventListener("click", (e) => {
     case "player-pause": {
       const p = ui.activeSession.player, step = circuitSequence(playerCircuit())[p.pos];
       if (step.mode !== "time") break;
-      if (!p.paused) { p.pausedLeft = playerLeftMs(p, step); p.paused = true; }
-      else { p.stepStart = Date.now() - (step.seconds * 1000 - p.pausedLeft); p.paused = false; p.pausedLeft = null; }
+      if (!p.paused) { p.pausedLeft = playerLeftMs(p, step); p.paused = true; p.runMs = runTotal(p); p.runSince = null; }
+      else { p.stepStart = Date.now() - (step.seconds * 1000 - p.pausedLeft); p.paused = false; p.pausedLeft = null; p.runSince = Date.now(); }
+      p.leftSnapshot = playerLeftMs(p, step); p.savedAt = Date.now();
       persistActiveSession();
       render();
       break;
@@ -7468,6 +7548,7 @@ document.addEventListener("change", (e) => {
     case "set-sound": settings.sound = el.checked; persistSettings(); break;
     case "set-vibrate": settings.vibrate = el.checked; persistSettings(); break;
     case "step-side": ui.circuitSheet.draft.steps[ui.circuitSheet.stepIdx].eachSide = el.checked; break;
+    case "cir-save-tpl": ui.circuitSheet.saveTpl = el.checked; break;
     case "set-guides": // apagarlas no borra nada: imágenes y pasos vuelven al encenderlas
       settings.exerciseGuides = el.checked; persistSettings();
       if (el.checked) mediaLoadKeys();
@@ -7795,15 +7876,20 @@ window.addEventListener("scroll", () => {
       const c = savedActiveSession.exercises[pl.idx];
       const step = isCircuit(c) ? circuitSequence(c)[pl.pos] : null;
       if (!step) delete savedActiveSession.player;
-      // Un paso de repeticiones ya espera "Listo": solo los de tiempo vuelven en pausa.
-      else if (!pl.paused && step.mode === "time") { pl.paused = true; pl.pausedLeft = Math.max(1000, num(pl.leftSnapshot) || step.seconds * 1000); }
+      else {
+        // Cierra el tramo que corría hasta el último guardado (lo que pasó con la app cerrada no cuenta).
+        if (pl.runSince) { pl.runMs = num(pl.runMs) + Math.max(0, num(pl.savedAt || pl.runSince) - pl.runSince); pl.runSince = null; }
+        // Un paso de repeticiones ya espera "Listo": solo los de tiempo vuelven en pausa.
+        if (!pl.paused && step.mode === "time") { pl.paused = true; pl.pausedLeft = Math.max(1000, num(pl.leftSnapshot) || step.seconds * 1000); }
+        else if (!pl.paused) pl.runSince = Date.now();
+      }
     }
     if (savedActiveSession.runningTimerInfo) {
       const info = savedActiveSession.runningTimerInfo;
       const st = savedActiveSession.exercises[info.exIdx]?.sets?.[info.setIdx];
       // baseValue = el "seconds" que ese set ya tenía guardado (mismo criterio
       // que set-timer al arrancar): sigue contando desde ahí, no desde cero.
-      if (st) runningTimer = { exIdx: info.exIdx, setIdx: info.setIdx, startedAt: Date.now(), baseValue: num(st.seconds) };
+      if (st) runningTimer = { exIdx: info.exIdx, setIdx: info.setIdx, startedAt: num(info.startedAt) || Date.now(), baseValue: 0 }; // como arranca set-timer
     }
     showRecoveredToast();
   }

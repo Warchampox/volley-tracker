@@ -1825,3 +1825,6 @@ input[type="file"] { display: none; }
 /* Los diálogos que se abren con el resumen de sesión en pantalla van ENCIMA
    de él (el resumen está en 60; sin esto quedaban tapados e inertes). */
 .vt-summary-overlay ~ .vt-modal-backdrop, .vt-summary-overlay ~ .vt-popover-backdrop { z-index: 61; }
+/* Circuito guardado en el selector: acento azul a la izquierda. */
+.vt-pick-row.vt-pick-cir { box-shadow: inset 3px 0 0 var(--blue); padding-left: var(--sp-3); }
+.vt-cir-savetpl { margin-top: var(--sp-4); }

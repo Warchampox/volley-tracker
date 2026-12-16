@@ -1781,3 +1781,26 @@ Entradas nuevas al final. No reescribir lo anterior.
   modales encima del resumen (z 61). A9 `sanitizeImport` (estructura,
   setType, routineName, null) + try/catch. A10 a–i. A11 `remove()`.
 - Verificado a 360 px con datos de prueba (superserie, unilateral, circuito).
+- Fase 2 (circuitos, reproductor y cronómetros): B1 `leftSnapshot`/`savedAt`
+  al empezar cada paso y al pausar/seguir. B2 tiempo real con `runMs` +
+  `runSince` (sin pausas, sin app cerrada; catch-up termina con el final real).
+  B3 editar un circuito iniciado ajusta `roundsDone`/`completed` y, si cambia
+  la secuencia, descarta `pos`/`left` y sigue en la vuelta siguiente. B4 el
+  reproductor está en `DIALOG_SEL` (inerte detrás, foco, Escape = Salir con
+  confirmación), sin `aria-live` en la cuenta (anuncia el cambio de paso) y
+  escribe el número solo si cambia. B5 wake lock con promesa pendiente,
+  segmentos por vuelta sobre 40, sin descanso entre pasos al lado de un paso
+  "Descanso", 1 vuelta sin "entre vueltas", "Menos de 2 min.", duración
+  sugerida con los circuitos, aviso de sin marcar con vueltas, pliometría por
+  modo del paso, reemplazo sin descanso inventado. B6 el cronómetro de serie
+  sigue desde su `startedAt`. B7 ya resuelto en la fase 1 (destructuring). B8
+  "Descartar y empezar" corta el descanso.
+- B9 (reporte de Martín), causa: crear un circuito NO lo guardaba como
+  plantilla (solo ⋯ → "Guardar circuito para reusar"), y los guardados solo
+  se veían tras "+ Agregar circuito", nunca en la lista del selector; desde
+  Organizar ni siquiera estaba esa fila. Arreglo: interruptor "Guardar en mis
+  circuitos" (encendido en los nuevos; con `templateId` se actualiza la misma
+  plantilla), sección "Circuitos guardados" en el selector (búsqueda incluida,
+  agregar directo o en la selección múltiple en orden de toque) y la fila
+  también desde Organizar (va al borrador). El editor de rutina lo cuenta
+  como cambio (`editorIsDirty`). Verificado a 360 px.
