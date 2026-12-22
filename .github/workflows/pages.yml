@@ -32,7 +32,8 @@ jobs:
       - name: Preparar sitio (sin .git/.github)
         run: |
           mkdir _site
-          rsync -a --exclude='.git' --exclude='.github' --exclude='_site' ./ _site/
+          # Solo la app: ni pruebas, ni documentación, ni skills.
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.claude' --exclude='_site' --exclude='tests' --exclude='docs' --exclude='*.md' ./ _site/
 
       - name: Configurar Pages
         uses: actions/configure-pages@v5

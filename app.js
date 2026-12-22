@@ -1324,7 +1324,7 @@ function playerHTML() {
   if (p.done) return `<div class="vt-player vt-pl-fin" role="dialog" aria-label="Circuito completo">
       <div class="vt-pl-now">
         <p class="vt-pl-lbl">Circuito completo</p>
-        ${playerRingHTML(`<p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>`, 1, "")}
+        ${playerRingHTML(`<p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>`, c.log.roundsDone / c.rounds, "")}
         <p class="vt-pl-finline">vueltas en ${fmtMinSec(c.log.elapsedSec)} min</p>
       </div>
       ${circuitSaveBtnHTML(c, p.idx)}
@@ -1916,7 +1916,7 @@ function playerMotion() {
   const dir = pos > was ? 1 : -1;
   document.querySelectorAll(".vt-player .vt-pl-now > *").forEach((el, i) => el.animate(
     [{ opacity: 0, transform: `translateX(${28 * dir}px)` }, { opacity: 1, transform: "none" }], { duration: 260, delay: i * 25, easing: motionEase(), fill: "backwards" }));
-  if (pos === Infinity) document.querySelector(".vt-pl-ring-on")?.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 800, delay: 150, easing: motionEase(), fill: "backwards" });
+  if (pos === Infinity) document.querySelector(".vt-pl-ring-on")?.animate([{ strokeDashoffset: 1 }, {}], { duration: 800, delay: 150, easing: motionEase(), fill: "backwards" });
 }
 
 // Volumen de la sesión: sube contando desde el valor anterior al marcar una serie.
@@ -2109,12 +2109,20 @@ function toggleBlock(exI) {
 function removeSetAnimated(exI, setI) {
   const wrap = document.querySelector(`.vt-swipe-wrap[data-ex="${exI}"][data-set="${setI}"]`);
   const row = wrap?.querySelector(".vt-set-row");
-  if (!wrap || reducedMotion()) { deleteSet(exI, setI); return; }
+  // Se borra la serie que se tocó, no "la número N": en los 200 ms de la
+  // animación pudo borrarse otra (corre los números) o terminarse la sesión.
+  const sets = ui.activeSession?.exercises[exI]?.sets, target = sets?.[setI];
+  const go = () => {
+    const ex = ui.activeSession?.exercises.findIndex((x) => x.sets === sets) ?? -1;
+    const i = sets?.indexOf(target) ?? -1;
+    if (ex >= 0 && i >= 0) deleteSet(ex, i);
+  };
+  if (!wrap || reducedMotion()) { go(); return; }
   const dx = new DOMMatrix(getComputedStyle(row).transform).m41 || 0;
   row.style.transition = "transform 200ms var(--ease), opacity 200ms var(--ease)";
   row.style.transform = `translateX(${dx - 24}px)`;
   row.style.opacity = "0";
-  animateHeight(wrap, wrap.offsetHeight, 0, 200).then(() => deleteSet(exI, setI));
+  animateHeight(wrap, wrap.offsetHeight, 0, 200).then(go);
 }
 
 /* ------------------------------- Diálogos accesibles ------------------------------- */
@@ -2242,7 +2250,7 @@ function endSheetDrag() {
     if (reduce) { d.backdrop.click(); return; }
     d.panel.style.transition = "transform 180ms ease-in";
     d.panel.style.transform = "translateY(100%)";
-    setTimeout(() => d.backdrop.click(), 180);
+    setTimeout(() => (d.backdrop.isConnected ? d.backdrop : topDialog())?.click(), 180); // si hubo un render entremedio, la hoja es otra
   } else {
     d.panel.style.transition = reduce ? "" : "transform 250ms var(--ease)";
     d.panel.style.transform = "";
@@ -7106,7 +7114,8 @@ document.addEventListener("click", (e) => {
             targetSeconds: t === "time" ? 30 : undefined,
           });
         });
-        routine.exercises = routine.exercises.filter((re) => !diff.removed.some((x) => x.id === (isCircuit(re) ? re.id : re.exerciseId)));
+        const groups = supersetGroups(routine.exercises);
+        routine.exercises = normalizeLinks(routine.exercises.filter((re) => !diff.removed.some((x) => x.id === itemKey(re)) && (isCircuit(re) || exMap()[re.exerciseId])), groups);
         persistRoutines();
         ui.sessionSummary.routineSynced = true;
         render();
@@ -7171,7 +7180,7 @@ document.addEventListener("click", (e) => {
     case "duration-apply": {
       const d = ui.durationDialog;
       if (!d) break;
-      const min = Math.round(num(document.getElementById("dur-minutes")?.value));
+      const min = Math.min(1440, Math.round(num(document.getElementById("dur-minutes")?.value))); // un día como máximo
       if (a === "duration-apply" && !(min >= 1)) { askAlert("Escribe la duración en minutos."); break; }
       ui.durationDialog = null;
       d.onSave(a === "duration-keep" ? d.rawSec : min * 60); // onSave renderiza

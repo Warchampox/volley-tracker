@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pruebas de VB Prep</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #000; color: #fff; font: 15px/1.5 system-ui, sans-serif; }
+    h1 { font-size: 20px; } #total { font-weight: 600; }
+    li { margin: 2px 0; } .ok { color: #9ccea6; } .falla { color: #e88a80; }
+    pre { white-space: pre-wrap; color: #e88a80; margin: 0; font: inherit; }
+    iframe { width: 390px; height: 844px; border: 1px solid #333; }
+  </style>
+</head>
+<body>
+  <!-- Se abre con un servidor local: python3 -m http.server 8734 y http://localhost:8734/tests/
+       ?solo=texto  corre solo las pruebas cuyo nombre lo contiene
+       ?robot=200   además toca la app al azar 200 veces (con ?semilla=N se repite igual) -->
+  <h1>Pruebas de VB Prep</h1>
+  <p id="total">Corriendo…</p>
+  <ul id="lista"></ul>
+  <div id="marcos"></div>
+  <script src="apoyo.js"></script>
+  <script src="pruebas.js"></script>
+  <script src="robot.js"></script>
+  <script>correrTodo();</script>
+</body>
+</html>
