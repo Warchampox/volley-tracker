@@ -177,3 +177,13 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   tocar "Buscar versión nueva de esta página".
 - Probada con una cámara simulada. Falta en el teléfono: cámara, audífonos y
   nivel de verdad.
+- Versión 2 de la página: en el teléfono entregó 30 cuadros por segundo sin
+  pérdidas y el botón del audífono llegó. Arreglo: aceptaba llegadas
+  imposibles (un cruce antes de lo que tarda cualquiera en esa distancia);
+  ahora las ignora y sigue mirando (`minMs`).
+- Versión 3 de la página: calibración al empezar. Aprende la escena sola 8 s
+  (qué colores toma cada punto, así las ramas no cuentan) y después a la
+  persona parada en la raya (colores y porte). La llegada exige sus colores,
+  su porte y que venga avanzando desde un lado. Ignora los toques repetidos
+  del audífono 5 s después de partir. Con ramas simuladas: v2 dio cerca de 40
+  llegadas falsas por cada 6 pasadas; v3, ninguna. No distingue a dos personas.
