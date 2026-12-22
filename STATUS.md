@@ -152,3 +152,16 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   perder reglas. Deploy sin tests, docs ni .md. sw.js → vbprep-v47.
 - Falta en el teléfono: botón Atrás y animaciones en Android y iPhone; sonido,
   vibración y pantalla encendida del reproductor; arrastre en Organizar.
+- Parche v47 aplicado, revisado y publicado: 30 pruebas y robot (1200 toques,
+  semilla 5) sin fallas. Falla encontrada: las preguntas y los avisos quedaban
+  detrás de "Corregir series" y de la hoja del circuito; ahora se dibujan al
+  final de render(), con su prueba.
+- Verificado a 390 px: Circuitos (crear, editar, duplicar, eliminar, ▶),
+  "Guardar en mis circuitos", Corregir series, movimiento sin bloqueos,
+  arrastre en una superserie con toques simulados, y movimiento reducido
+  (simulado). En la web: archivos iguales a los del repo, abre sin internet en
+  un Chrome limpio, y tests/, docs/ y los .md dan 404.
+- Sigue faltando en el teléfono: lo de la lista de arriba y la suavidad de las
+  animaciones (el navegador de revisión dibujaba muy pocos cuadros).
+- Ojo al probar en localhost: tras abrir la app, su service worker puede darle a
+  /tests/ una copia vieja de app.js; hay que borrarlo antes de repetir pruebas.
