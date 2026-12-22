@@ -165,3 +165,15 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   animaciones (el navegador de revisión dibujaba muy pocos cuadros).
 - Ojo al probar en localhost: tras abrir la app, su service worker puede darle a
   /tests/ una copia vieja de app.js; hay que borrarlo antes de repetir pruebas.
+
+## 2026-12-22 (página de prueba de cámara)
+- `prueba-camara/index.html`: página suelta para medir en el teléfono los
+  cuadros por segundo de la cámara, si llega el botón del audífono y si se
+  detecta un cruce por la línea. No usa código, estilos ni datos de la app, y
+  la app no la enlaza. Por eso no sube `CACHE_NAME`.
+- Es temporal: con el resultado se decide si la medición entra a la app, y
+  la carpeta se borra.
+- El service worker guarda la página al abrirla: para ver un cambio hay que
+  tocar "Buscar versión nueva de esta página".
+- Probada con una cámara simulada. Falta en el teléfono: cámara, audífonos y
+  nivel de verdad.

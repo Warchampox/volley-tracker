@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Prueba de cámara y audífonos</title>
+<link rel="icon" href="../icons/favicon-32.png">
+<style>
+/* Página suelta de prueba: no comparte código, estilos ni datos con la app. */
+:root { --text: #fff; --dim: rgba(235,235,245,.6); --line: rgba(84,84,88,.55); --surface: #1C1C1E; --surface-2: #2C2C2E; --blue: #3B6FE0; --blue-text: #5A8BEE; --red-text: #D46A60; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+body { margin: 0; background: #000; color: var(--text); font: 15px/1.4 system-ui, -apple-system, Roboto, "Segoe UI", sans-serif; }
+main { max-width: 480px; margin: 0 auto; padding: 24px 16px calc(48px + env(safe-area-inset-bottom)); }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 0 0 8px; }
+section { border-top: 1px solid var(--line); padding: 24px 0; }
+p { margin: 0 0 12px; } .dim { color: var(--dim); } .bad { color: var(--red-text); }
+button, select, input { font: inherit; color: inherit; min-height: 48px; border-radius: 12px; border: 0; }
+button { width: 100%; font-weight: 600; background: var(--surface-2); padding: 0 16px; }
+button.main { background: var(--blue); } button:disabled { opacity: .45; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue-text); outline-offset: 2px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.row b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.row select, .row input { background: var(--surface); padding: 0 12px; max-width: 60%; text-align: right; }
+.row input { width: 88px; }
+.stack > * + * { margin-top: 12px; }
+#view { position: relative; background: var(--surface); border-radius: 12px; overflow: hidden; }
+#view video { display: block; width: 100%; max-height: 52vh; object-fit: contain; }
+#view::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--blue); }
+#state { scroll-margin-bottom: 150px; font-size: 32px; font-weight: 700; line-height: 1.15; margin: 0; padding-top: 8px; min-height: 82px; font-variant-numeric: tabular-nums; }
+.shot { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.shot canvas { height: 96px; border-radius: 8px; flex: none; }
+.shot b { font-size: 24px; font-variant-numeric: tabular-nums; } .shot small { display: block; color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prueba de cámara y audífonos</h1>
+  <p class="dim">Es aparte de VB Prep: no lee ni cambia tus datos. El video no se graba ni sale del celular.</p>
+
+  <section class="stack">
+    <h2>1. Cámara</h2>
+    <button class="main" id="cam">Abrir la cámara y medirla</button>
+    <p id="camMsg" role="status" class="dim">Va a pedir permiso. Demora unos 15 segundos y conviene hacerlo con buena luz.</p>
+    <div id="camInfo"></div>
+  </section>
+
+  <section class="stack">
+    <h2>2. Audífonos</h2>
+    <p class="dim">Con los audífonos conectados, toca el botón y después haz el doble toque en el audífono. Cada toque que llega suena. Aléjate a 20, 30 y 40 m y repite.</p>
+    <button class="main" id="aud">Empezar a escuchar el botón</button>
+    <div class="row"><span>Toques recibidos</span><b id="nPress">0</b></div>
+    <div class="row"><span>Último</span><b id="lastPress">—</b></div>
+  </section>
+
+  <section class="stack">
+    <h2>3. Sprint de prueba</h2>
+    <p class="dim">Pon el celular sobre la línea de meta, a 2 o 3 m de donde pasas, mirando a lo largo de la línea. La raya azul tiene que calzar con la línea cerca y lejos. Usa una polera que se distinga del fondo; si no te ve, sube la sensibilidad.</p>
+    <div id="view" hidden><video id="video" playsinline muted autoplay></video></div>
+    <div>
+      <label class="row"><span>Distancia (m)</span><input id="dist" type="number" inputmode="numeric" min="1" max="200" value="20"></label>
+      <label class="row"><span>Partir con</span><select id="mode"><option value="btn">Botón del audífono</option><option value="spk">Parlante, con espera</option></select></label>
+      <label class="row" id="waitRow" hidden><span>Segundos para llegar a la salida</span><input id="wait" type="number" inputmode="numeric" min="3" max="180" value="30"></label>
+      <label class="row"><span>Sensibilidad</span><select id="sens"><option value="0.3">Baja</option><option value="0.22" selected>Normal</option><option value="0.15">Alta</option></select></label>
+      <div class="row"><span>Nivel del celular</span><b id="level">—</b></div>
+    </div>
+    <p id="state" role="status">Sin empezar</p>
+    <button class="main" id="arm">Dejar listo</button>
+    <button id="walk">Probar solo la detección</button>
+    <div id="shots"></div>
+  </section>
+
+  <section class="stack">
+    <h2>4. Mándame el resultado</h2>
+    <button class="main" id="copy">Copiar resultado</button>
+    <p id="copyMsg" role="status" class="dim">Copia un texto corto para pegarlo en el chat. No incluye fotos.</p>
+    <button id="fresh">Buscar versión nueva de esta página</button>
+    <p class="dim">Versión 1</p>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id), video = $("video"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const secs = (ms) => (ms / 1000).toFixed(2).replace(".", ",");
+const report = { cam: [], press: [], shots: [] };
+
+/* ---------------------------- Detección (sin DOM) ----------------------------
+   La imagen se reduce a G × G. Una columna está "ocupada" si cambió, respecto
+   del fondo, un tramo vertical seguido de al menos `run` del alto: un tronco lo
+   cumple, una mano o una rodilla adelantada no. El cruce es el momento en que
+   el borde de adelante llega a la columna central; entre dos cuadros se
+   interpola, así la precisión no queda pegada a los cuadros por segundo. */
+const G = 96;
+function makeDetector(run = 0.22) {
+  const N = G * G, bg = new Float32Array(N * 3), hist = new Int32Array(511), mask = new Uint8Array(N), C = (G - 1) / 2;
+  let ready = 0, prev = null, pend = null, noise = 4;
+  function occupied(px) {
+    hist.fill(0); // cambio general de luz: se descuenta la mediana
+    for (let i = 0; i < N; i++) hist[Math.round((px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] - bg[i * 3] - bg[i * 3 + 1] - bg[i * 3 + 2]) / 3) + 255]++;
+    let acc = 0, med = 0; for (; med < 511; med++) if ((acc += hist[med]) >= N / 2) break;
+    med -= 255;
+    const thr = Math.min(40, Math.max(12, noise * 7)); // según el ruido propio de esta cámara y esta luz
+    for (let i = 0; i < N; i++) mask[i] = Math.max(Math.abs(px[i * 4] - bg[i * 3] - med), Math.abs(px[i * 4 + 1] - bg[i * 3 + 1] - med), Math.abs(px[i * 4 + 2] - bg[i * 3 + 2] - med)) > thr ? 1 : 0;
+    const need = Math.max(4, Math.round(run * G)), cols = [];
+    for (let x = 0; x < G; x++) {
+      let best = 0, n = 0, gap = 0;
+      for (let y = 0; y < G; y++) { if (mask[y * G + x]) { n += gap + 1; gap = 0; best = Math.max(best, n); } else if (n && ++gap > 2) { n = 0; gap = 0; } }
+      cols.push(best >= need);
+    }
+    // el grupo de columnas más cercano al centro (con huecos de hasta 2)
+    let out = null, a = -1, last = -9;
+    const close = () => { if (a >= 0 && last - a >= 2) { const d = a > C ? a - C : last < C ? C - last : 0; if (!out || d < out.d) out = { a, b: last, d }; } };
+    for (let x = 0; x < G; x++) if (cols[x]) { if (x - last > 3) { close(); a = x; } last = x; }
+    close();
+    return out;
+  }
+  const learn = (px) => { let s = 0; for (let i = 0; i < N; i++) s += Math.min(20, Math.abs(px[i * 4 + 1] - bg[i * 3 + 1])); noise += (s / N - noise) * 0.1; };
+  const blend = (px, k) => { for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) bg[i * 3 + c] += (px[i * 4 + c] - bg[i * 3 + c]) * k; };
+  return {
+    // Devuelve {t, how} cuando hay un cruce, o null. `watch`: false = solo aprende el fondo.
+    feed(px, t, watch) {
+      if (ready < 12) { blend(px, 1 / ++ready); prev = null; return null; }
+      if (!watch) { learn(px); blend(px, 0.06); prev = pend = null; return null; }
+      const o = occupied(px), before = prev;
+      if (!o) blend(px, 0.03);
+      prev = { t, o };
+      if (pend) { // apareció ya cruzado: la velocidad sale del cuadro siguiente
+        const p = pend; pend = null;
+        const e = o && (p.dir > 0 ? o.b : o.a), v = o ? (e - p.e) * p.dir / (t - p.t) : 0;
+        const over = (p.e - C) * p.dir;
+        if (v > 0 && e > 1 && e < G - 2) return { t: Math.max(p.t0, p.t - over / v), how: "calculado" };
+        return { t: (p.t0 + p.t) / 2, how: "entre cuadros" };
+      }
+      // Muy rápido, el tronco puede saltar de un lado al otro sin tapar nunca el centro.
+      const jumped = o && before?.o && ((before.o.b < C && o.a > C && o.a - before.o.b < G / 3) || (before.o.a > C && o.b < C && before.o.a - o.b < G / 3));
+      if (!o || !before || ((o.a > C || o.b < C) && !jumped)) return null;
+      if (before.o && !(before.o.a <= C && before.o.b >= C)) {
+        const dir = before.o.b < C ? 1 : -1, e0 = dir > 0 ? before.o.b : before.o.a, e1 = dir > 0 ? o.b : o.a;
+        if ((e1 - e0) * dir > 0 && e1 > 0 && e1 < G - 1) return { t: before.t + (C - e0) / (e1 - e0) * (t - before.t), how: "calculado" };
+        return { t: (before.t + t) / 2, how: "entre cuadros" };
+      }
+      if (before.o) return null; // ya estaba encima
+      const L = o.a <= 1, R = o.b >= G - 2;
+      if (L === R) return { t: (before.t + t) / 2, how: "entre cuadros" };
+      pend = { t0: before.t, t, dir: L ? 1 : -1, e: L ? o.b : o.a };
+      return null;
+    },
+  };
+}
+
+/* ---------------------------------- Cámara ---------------------------------- */
+let stream = null, det = makeDetector(), onFrame = null, loop = 0, lock = null;
+const small = document.createElement("canvas"); small.width = small.height = G;
+const sctx = small.getContext("2d", { willReadFrequently: true });
+async function openCam(w, h) {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 60 } } });
+  video.srcObject = stream; $("view").hidden = false;
+  await video.play().catch(() => {});
+  const id = ++loop; det = makeDetector(+$("sens").value);
+  if (!video.requestVideoFrameCallback) throw new Error("este navegador no avisa cuándo llega cada cuadro. Prueba con Chrome");
+  const tick = (now, m) => {
+    if (id !== loop) return;
+    video.requestVideoFrameCallback(tick);
+    onFrame?.(m.captureTime ?? m.presentationTime ?? now, m, now);
+  };
+  video.requestVideoFrameCallback(tick);
+  lock ??= await navigator.wakeLock?.request("screen").catch(() => null); lock?.addEventListener("release", () => { lock = null; });
+}
+async function measure(ms) {
+  const T = [], N = []; let cap = 0, delay = 0;
+  await sleep(800);
+  onFrame = (t, m, now) => { T.push(t); N.push(m.presentedFrames); if (m.captureTime !== undefined) { cap++; delay += now - m.captureTime; } };
+  await sleep(ms); onFrame = null;
+  if (T.length < 5) return { fps: 0, cap: false };
+  const gaps = T.slice(1).map((t, i) => t - T[i]).sort((a, b) => a - b), s = stream.getVideoTracks()[0].getSettings();
+  return { size: `${video.videoWidth} × ${video.videoHeight}`, fps: (T.length - 1) / (T[T.length - 1] - T[0]) * 1000, asked: s.frameRate, worst: gaps[Math.floor(gaps.length * 0.95)],
+    lost: N[N.length - 1] - N[0] - (N.length - 1), cap: cap > T.length / 2, delay: cap ? delay / cap : null };
+}
+const camError = (e) => `No se pudo usar la cámara: ${{ NotAllowedError: "falta el permiso. Actívalo en el candado de la barra de direcciones", NotFoundError: "no encontré una cámara", NotReadableError: "otra app la está usando" }[e.name] || e.message}.`;
+let best = [1280, 720];
+$("cam").onclick = async () => {
+  if (run.on) return;
+  const b = $("cam"), msg = $("camMsg"); b.disabled = $("arm").disabled = $("walk").disabled = true; report.cam = []; $("camInfo").replaceChildren();
+  try {
+    for (const [w, h] of [[1280, 720], [1920, 1080], [640, 480]]) {
+      msg.className = "dim"; msg.textContent = `Midiendo ${w} × ${h}…`;
+      await openCam(w, h);
+      const r = { ...(await measure(3500)), w, h }; report.cam.push(r);
+      const d = document.createElement("div"); d.className = "row"; d.innerHTML = "<span></span><b></b>";
+      d.firstChild.textContent = r.size || `${w} × ${h}`; d.lastChild.textContent = r.fps ? `${Math.round(r.fps)} cuadros por segundo` : "no funcionó"; $("camInfo").append(d);
+    }
+    const top = Math.max(...report.cam.map((r) => r.fps)), pick = report.cam.find((r) => r.fps >= top * 0.9);
+    best = [pick.w, pick.h]; await openCam(...best);
+    msg.textContent = `Listo. Voy a usar la de ${Math.round(pick.fps)} cuadros. ${pick.cap ? "El celular entrega la hora exacta de cada cuadro." : "El celular no entrega la hora exacta de cada cuadro: el tiempo será menos preciso."} La imagen queda abierta en el paso 3.`;
+  } catch (e) { msg.className = "bad"; msg.textContent = camError(e); }
+  b.disabled = $("arm").disabled = $("walk").disabled = false; b.textContent = "Medir de nuevo";
+};
+
+/* --------------------------------- Audífonos ---------------------------------
+   El botón solo le llega a una página que está reproduciendo audio, así que
+   suena en bucle un archivo de 10 s casi en silencio (que además mantiene
+   despierto el Bluetooth). */
+let ctx = null, keep = null, lastT = 0;
+function quietWav() {
+  const n = 80000, b = new DataView(new ArrayBuffer(44 + n * 2)), str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, "data"); b.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, i % 2 ? 2 : -2, true);
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+}
+async function startAudio() {
+  ctx ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+  if (!keep) { keep = new Audio(quietWav()); keep.loop = true; }
+  await Promise.all([ctx.resume(), keep.play()]);
+  const ms = navigator.mediaSession; if (!ms) return;
+  ms.metadata = new MediaMetadata({ title: "Prueba de sprint", artist: "VB Prep" }); ms.playbackState = "playing";
+  for (const a of ["play", "pause", "stop", "nexttrack", "previoustrack"]) try { ms.setActionHandler(a, () => press(a)); } catch { /* no todos existen */ }
+}
+function beep(at, freq, len = 0.12, vol = 0.5) {
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = freq; o.connect(g).connect(ctx.destination);
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.004); g.gain.setValueAtTime(vol, at + len); g.gain.linearRampToValueAtTime(0, at + len + 0.02);
+  o.start(at); o.stop(at + len + 0.03); return o;
+}
+function press(kind) {
+  const now = performance.now(); if (now - lastT < 500) return; // un doble toque puede llegar como dos órdenes
+  lastT = now; if (keep.paused) keep.play().catch(() => {});
+  navigator.mediaSession.playbackState = "playing";
+  report.press.push(kind); $("nPress").textContent = report.press.length;
+  $("lastPress").textContent = `${new Date().toLocaleTimeString("es-CL")} (${{ play: "reproducir", pause: "pausa", stop: "detener", nexttrack: "siguiente", previoustrack: "anterior" }[kind]})`;
+  if (run.on && run.mode === "btn") { if (run.phase === "listo") countdown(3); else if (run.phase !== "llegada") cancel(); }
+  else if (!run.on) beep(ctx.currentTime + 0.02, 880);
+}
+$("aud").onclick = async () => {
+  try { await startAudio(); $("aud").textContent = "Escuchando el botón"; beep(ctx.currentTime + 0.05, 880); }
+  catch (e) { $("lastPress").textContent = `no se pudo: ${e.message}`; }
+};
+
+/* ----------------------------------- Sprint ---------------------------------- */
+const run = { on: false, phase: "", mode: "btn", go: 0, sounds: [], timers: [] };
+const say = (t, bad) => { $("state").textContent = t; $("state").className = bad ? "bad" : ""; };
+const stopSounds = () => { run.sounds.forEach((o) => { try { o.stop(); } catch { /* ya terminó */ } }); run.sounds = []; run.timers.forEach(clearTimeout); run.timers = []; };
+const later = (ms, fn) => run.timers.push(setTimeout(fn, ms));
+function ready() { stopSounds(); run.phase = "listo"; say(run.mode === "btn" ? "Listo: doble toque para partir" : "Listo"); }
+function cancel() { ready(); beep(ctx.currentTime + 0.02, 300, 0.3); if (run.mode === "spk") finish(); }
+function countdown(n) {
+  stopSounds(); run.phase = "cuenta";
+  const t0 = ctx.currentTime + 0.25; // margen para que ningún pitido parta cortado
+  for (let i = 0; i < n; i++) run.sounds.push(beep(t0 + i, 660));
+  run.sounds.push(beep(t0 + n, 1320, 0.35));
+  run.lat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+  // Momento en que se OYE la salida: audio + su retraso + lo que demora el sonido si sale por el parlante.
+  run.air = run.mode === "spk" ? (+$("dist").value || 0) / 343 * 1000 : 0;
+  run.go = performance.now() + (t0 + n - ctx.currentTime) * 1000 + run.lat + run.air;
+  for (let i = 0; i < n; i++) later(250 + i * 1000, () => say(String(n - i)));
+  later(run.go - performance.now(), () => { run.phase = "corriendo"; say("¡Ya!"); });
+  later(run.go - performance.now() + 20000, () => { report.shots.push({ miss: true, d: +$("dist").value }); beep(ctx.currentTime, 300, 0.5); say("No vi la llegada", true); later(2500, () => run.mode === "spk" ? finish("No vi la llegada") : ready()); });
+}
+function seen(t, m, now) {
+  if (!video.videoWidth) return;
+  sctx.drawImage(video, 0, 0, G, G);
+  const d = Math.max(1, +$("dist").value || 1), walk = run.phase === "deteccion";
+  // Nadie corre más rápido que 11 m/s desde detenido: antes de eso no puede ser la llegada.
+  const watch = walk ? now > run.quiet : run.phase === "corriendo" && t > run.go + Math.max(500, d / 11 * 1000);
+  const hit = det.feed(sctx.getImageData(0, 0, G, G).data, t, watch);
+  if (!hit) return;
+  const shot = { t: hit.t, how: hit.how, d, mode: run.mode, lat: run.lat, ms: walk ? null : hit.t - run.go };
+  report.shots.push(shot); addShot(shot);
+  beep(ctx.currentTime + 0.02, 1320); beep(ctx.currentTime + 0.22, 1320);
+  if (walk) { run.quiet = now + 1500; say("Te vi pasar"); return; }
+  stopSounds(); run.phase = "llegada"; say(`${secs(shot.ms)} s`);
+  later(3000, () => run.mode === "spk" ? finish(`${secs(shot.ms)} s`) : ready());
+}
+function addShot(s) {
+  const c = document.createElement("canvas"), k = 160 / Math.max(video.videoWidth, video.videoHeight), x = c.getContext("2d");
+  c.width = video.videoWidth * k; c.height = video.videoHeight * k; x.drawImage(video, 0, 0, c.width, c.height); x.fillStyle = "#3B6FE0"; x.fillRect(c.width / 2 - 1, 0, 2, c.height);
+  const row = document.createElement("div"); row.className = "shot"; const txt = document.createElement("div"); txt.innerHTML = "<b></b><small></small>";
+  txt.firstChild.textContent = s.ms === null ? "Te vi pasar" : `${secs(s.ms)} s`;
+  txt.lastChild.textContent = s.ms === null ? `${new Date().toLocaleTimeString("es-CL")}, ${s.how}` : `${s.d} m, ${s.how}`;
+  row.append(c, txt); $("shots").prepend(row); while ($("shots").children.length > 20) $("shots").lastChild.remove();
+}
+async function begin(walk) {
+  run.on = true; run.mode = $("mode").value; $("arm").textContent = $("walk").textContent = "Terminar"; $("walk").hidden = !walk; $("arm").hidden = walk; $("cam").disabled = true;
+  for (const id of ["dist", "mode", "wait", "sens"]) $(id).disabled = true;
+  say("Preparando…");
+  try { await startAudio(); await openCam(...best); } catch (e) { finish(camError(e), true); return; }
+  if (!run.on) return;
+  if (walk) { run.phase = "deteccion"; run.quiet = performance.now() + 1500; say("Pasa frente a la cámara"); }
+  else {
+    ready();
+    if (run.mode === "spk") {
+      const w = Math.min(180, Math.max(3, +$("wait").value || 30)); run.phase = "cuenta";
+      for (let i = 0; i < w; i++) later(i * 1000, () => say(`Ve a la salida: ${w - i} s`));
+      later(w * 1000, () => countdown(3));
+    }
+  }
+  onFrame = seen; $("state").scrollIntoView({ block: "end" });
+}
+function finish(text, bad) {
+  stopSounds(); run.on = false; run.phase = ""; onFrame = null; say(text || "Sin empezar", bad); $("arm").hidden = $("walk").hidden = false; $("cam").disabled = false;
+  for (const id of ["dist", "mode", "wait", "sens"]) $(id).disabled = false;
+  $("arm").textContent = "Dejar listo"; $("walk").textContent = "Probar solo la detección";
+}
+$("arm").onclick = () => run.on ? finish() : begin(false);
+$("walk").onclick = () => run.on ? finish() : begin(true);
+$("mode").onchange = () => { $("waitRow").hidden = $("mode").value !== "spk"; };
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden) { if (run.on) finish("Se detuvo porque saliste de la página", true); }
+  else if (stream) lock ??= await navigator.wakeLock?.request("screen").catch(() => null);
+});
+
+// Ladeo respecto de la vertical (o de la horizontal si está acostado). El giro hacia los lados no se puede medir así: se alinea con la raya.
+let lastLevel = 0;
+addEventListener("devicemotion", (e) => {
+  const g = e.accelerationIncludingGravity; if (!g || g.x === null || Date.now() - lastLevel < 200) return; lastLevel = Date.now();
+  let a = Math.atan2(g.x, g.y) * 180 / Math.PI; a -= Math.round(a / 90) * 90;
+  $("level").textContent = Math.hypot(g.x, g.y) < 3 ? "acostado boca arriba" : Math.abs(a) < 1.5 ? "derecho" : `ladeado ${Math.round(Math.abs(a))}°`;
+});
+
+/* ---------------------------------- Resultado --------------------------------- */
+const summary = () => [
+  "Prueba de cámara VB Prep, versión 1", navigator.userAgent,
+  ...report.cam.map((r) => r.fps ? `Cámara ${r.size}: ${r.fps.toFixed(1)} fps (pedidos ${r.asked}), peor cuadro ${r.worst.toFixed(0)} ms, perdidos ${r.lost}, hora del cuadro ${r.cap ? `sí, ${r.delay.toFixed(0)} ms` : "no"}` : `Cámara ${r.w} × ${r.h}: no funcionó`),
+  `Audio: retraso informado ${ctx ? Math.round((ctx.outputLatency || 0) * 1000) : "?"} ms (base ${ctx ? Math.round((ctx.baseLatency || 0) * 1000) : "?"} ms)`,
+  `Botón: ${report.press.length} toques${report.press.length ? ` (${[...new Set(report.press)].join(", ")})` : ""}`, `Nivel: ${$("level").textContent}`,
+  ...report.shots.map((s) => s.miss ? `Sprint ${s.d} m: no vio la llegada` : s.ms === null ? `Detección: ${s.how}` : `Sprint ${s.d} m: ${secs(s.ms)} s, ${s.how}, ${s.mode === "btn" ? "audífono" : "parlante"}, retraso ${Math.round(s.lat)} ms`),
+].join("\n");
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(summary()); }
+  catch { const t = document.createElement("textarea"); t.value = summary(); document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  $("copyMsg").textContent = "Copiado. Pégalo en el chat.";
+};
+// La app sin conexión guarda también esta página: se borra solo su copia y se pide de nuevo.
+$("fresh").onclick = async () => {
+  try { for (const k of await caches.keys()) await (await caches.open(k)).delete(location.href.split(/[?#]/)[0], { ignoreSearch: true }); } catch { /* sin caché */ }
+  location.reload();
+};
+</script>
+</body>
+</html>
