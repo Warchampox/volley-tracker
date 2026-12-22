@@ -8,6 +8,8 @@ scripts: ninguna de estas skills ejecuta nada sola.
 | --- | --- | --- | --- | --- |
 | `impeccable/` | https://github.com/pbakaus/impeccable (`.claude/skills/impeccable`) | v4.7.0, 583595f (2026-10-22) | Apache 2.0 (`LICENSE`, `NOTICE.md`) | sí |
 | `taste/` | https://github.com/leonxlnx/taste-skill (`skills/taste-skill`) | v2, 6010f91 (2026-10-20) | MIT (`LICENSE`) | sí |
+| `verification-before-completion/` | https://github.com/obra/superpowers (`skills/verification-before-completion`) | 522986d (2026-12-11) | MIT (`LICENSE`) | sí |
+| `systematic-debugging/` | https://github.com/obra/superpowers (`skills/systematic-debugging`) | 522986d (2026-12-11) | MIT (`LICENSE`) | sí |
 | `apple-design/` | https://github.com/dickwu/apple-design-skill | 914b6a3 (2026-10-15) | sin licencia; texto de las HIG de Apple | **no** (solo local, en `.git/info/exclude`) |
 
 ## Qué se dejó fuera y por qué
@@ -29,6 +31,11 @@ scripts: ninguna de estas skills ejecuta nada sola.
   esta en vez de `emilkowalski/skills › apple-design` porque es un revisor con
   las guías completas y reglas para web apps; la de Emil Kowalski trata solo
   animación y gestos (resortes, arrastre, hojas) y sirve como complemento.
+
+- **superpowers**: solo estas dos skills (agregadas el 2026-12-22), sin el
+  plugin. Sin `find-polluter.sh` ni los ejemplos en TypeScript, y sin las
+  menciones a skills que no están acá: la prueba que falla se escribe en
+  `tests/pruebas.js`.
 
 ## Encaje con VB Prep (HTML/CSS/JS plano)
 

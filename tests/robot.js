@@ -35,7 +35,7 @@ async function tocarAlAzar({ steps, seed }) {
     if (inp.length && R() < .3) { const e = pick(inp); if (e.type === 'checkbox') { log.push('✓' + (e.dataset.c || e.id)); e.click(); } else if (e.tagName === 'SELECT') { e.value = pick([...e.options]).value; e.dispatchEvent(new Event('change', { bubbles: true })); log.push('sel ' + (e.id || e.dataset.c)); } else { const v = pick(VAL); e.focus(); e.value = v; log.push(`escribir ${e.dataset.i || e.id}=${v.slice(0, 12)}`); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); e.blur(); } }
     else if (R() < .03) { log.push('Escape'); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }
     else { const by = {}; cand.forEach(e => (by[e.dataset.a] ||= []).push(e)); let ks = Object.keys(by); const go = ks.filter(k => /set-check|finish|confirm-yes|player|cir-|circuit|organize|editmode|picker|save|timer/.test(k)); const k = go.length && R() < .5 ? pick(go) : pick(ks); const e = pick(by[k]); log.push(k + (e.dataset.id ? '#' + e.dataset.id.slice(0, 10) : '') + (e.dataset.idx ? '@' + e.dataset.idx : '')); const C = e => e.click ? e.click() : e.dispatchEvent(new MouseEvent('click', { bubbles: true })); C(e); if (R() < .06) { const e2 = document.querySelector(`[data-a="${k}"]`); if (e2) { log.push('doble ' + k); C(e2); } } }
-    await new Promise(f => setTimeout(f, R() < .08 ? 420 : 4)); check(); 
+    await new Promise(f => setTimeout(f, R() < .08 ? 420 : 4)); check();
   }
   return { bad, state: JSON.stringify([ui.activeSession && ui.activeSession.exercises, sessions.length, routines.length]) };
 }
