@@ -1807,8 +1807,13 @@ input[type="file"] { display: none; }
 .vt-pl-side { margin: 0; color: var(--blue-text); font-weight: 600; }
 .vt-pl-big { margin: var(--sp-4) 0 0; font-size: var(--fs-player-big); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .vt-pl-hint { margin: var(--sp-2) 0 0; color: var(--text-dim); }
-.vt-pl-bar { height: 6px; margin: var(--sp-4) var(--sp-6) 0; border-radius: var(--r-bar); background: var(--surface-2); overflow: hidden; }
-.vt-pl-bar b { display: block; height: 100%; background: var(--blue); transition: width 250ms var(--ease); }
+.vt-pl-ring { position: relative; display: grid; place-items: center; width: min(72vw, 42vh, 300px); aspect-ratio: 1; margin: var(--sp-6) auto 0; }
+.vt-pl-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.vt-pl-ring circle { fill: none; stroke: var(--surface-2); stroke-width: 5; }
+.vt-pl-ring .vt-pl-ring-on { stroke: var(--blue); stroke-linecap: round; stroke-dasharray: 1; transition: stroke-dashoffset 250ms linear; }
+.vt-pl-ring.is-rest .vt-pl-ring-on { stroke: var(--text-dim); }
+.vt-pl-ring.is-paused .vt-pl-ring-on { opacity: 0.45; }
+.vt-pl-ring .vt-pl-big { margin: 0; }
 .vt-pl-next { margin: 0; padding: var(--sp-3) 0; border-top: 1px solid var(--line); color: var(--text-dim); font-size: var(--fs-sm); }
 .vt-pl-next b { color: var(--text); font-weight: 500; }
 .vt-pl-listo {
@@ -1824,7 +1829,7 @@ input[type="file"] { display: none; }
 .vt-pl-ctrl button:disabled { color: var(--text-faint); cursor: default; }
 .vt-pl-big-fin { font-size: var(--fs-player-fin); }
 .vt-pl-finline { margin: var(--sp-2) 0 0; font-size: var(--fs-xl); font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .vt-pl-bar b { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .vt-pl-ring .vt-pl-ring-on { transition: none; } }
 /* Circuito hecho en el resumen y el detalle de sesión: se expande para ver los pasos. */
 .vt-cir-done > summary { list-style: none; cursor: pointer; }
 .vt-cir-done > summary::-webkit-details-marker { display: none; }
@@ -1875,3 +1880,9 @@ input[type="file"] { display: none; }
 .vt-sedit-row > * { flex: 1 1 0; min-width: 0; }
 .vt-sedit-row > :first-child { flex: 0 0 24px; }
 .vt-sedit-row > :last-child { flex: 0 0 var(--touch); }
+
+/* Copias inertes de lo que sale de pantalla (motionAfter, app.js): se animan y se borran solas. */
+.vt-ghost { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.vt-ghost-screen { z-index: 20; display: flex; justify-content: center; } /* bajo la nav (30) */
+.vt-ghost-screen > .vt-content { width: 100%; max-width: 480px; }
+.vt-ghost-sheet { z-index: 62; }

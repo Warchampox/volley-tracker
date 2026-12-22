@@ -1283,8 +1283,11 @@ function playerTick() {
   const secs = Math.max(0, Math.ceil(left / 1000));
   const big = document.getElementById("pl-big"), bar = document.getElementById("pl-bar");
   if (big && big.textContent !== fmtBigSecs(secs)) big.textContent = fmtBigSecs(secs);
-  if (bar) bar.style.width = `${Math.min(100, 100 * (1 - left / (step.seconds * 1000)))}%`;
-  if (secs >= 1 && secs <= 3 && secs !== playerBeepSecond) { playerBeepSecond = secs; blip(660, 0.08); }
+  if (bar) bar.style.strokeDashoffset = ringOffset(left / (step.seconds * 1000));
+  if (secs >= 1 && secs <= 3 && secs !== playerBeepSecond) {
+    playerBeepSecond = secs; blip(660, 0.08);
+    if (!reducedMotion()) big?.animate([{ transform: "scale(1)" }, { transform: "scale(1.1)", offset: 0.25 }, { transform: "scale(1)" }], { duration: 320, easing: motionEase() });
+  }
   // Para recargar en el mismo punto: el tiempo que queda, cada ~2 s.
   if (Date.now() - (p.savedAt || 0) > 2000) { p.leftSnapshot = left; p.savedAt = Date.now(); persistActiveSession(); }
 }
@@ -1310,13 +1313,18 @@ document.addEventListener("visibilitychange", () => {
   syncPlayer(); // vuelve a pedir el wake lock
 });
 
+// Anillo alrededor de la cuenta: `frac` es lo que queda (1 = entero).
+const ringOffset = (frac) => 1 - Math.min(1, Math.max(0, frac));
+const playerRingHTML = (inner, frac, cls) => `<div class="vt-pl-ring ${cls}">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56"/><circle class="vt-pl-ring-on" id="pl-bar" cx="60" cy="60" r="56" pathLength="1" style="stroke-dashoffset:${ringOffset(frac)}"/></svg>${inner}</div>`;
+
 function playerHTML() {
   const p = ui.activeSession.player, c = playerCircuit();
   if (!c) return "";
   if (p.done) return `<div class="vt-player vt-pl-fin" role="dialog" aria-label="Circuito completo">
       <div class="vt-pl-now">
         <p class="vt-pl-lbl">Circuito completo</p>
-        <p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>
+        ${playerRingHTML(`<p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>`, 1, "")}
         <p class="vt-pl-finline">vueltas en ${fmtMinSec(c.log.elapsedSec)} min</p>
       </div>
       ${circuitSaveBtnHTML(c, p.idx)}
@@ -1341,8 +1349,7 @@ function playerHTML() {
       <h2 class="vt-pl-name">${esc(step.name)}</h2>
       ${step.side ? `<p class="vt-pl-side">Lado ${step.side}</p>` : ""}
       ${time
-        ? `<p class="vt-pl-big" id="pl-big">${fmtBigSecs(Math.max(0, Math.ceil(left / 1000)))}</p>
-           <div class="vt-pl-bar"><b id="pl-bar" style="width:${Math.min(100, 100 * (1 - left / (step.seconds * 1000)))}%"></b></div>`
+        ? playerRingHTML(`<p class="vt-pl-big" id="pl-big">${fmtBigSecs(Math.max(0, Math.ceil(left / 1000)))}</p>`, left / (step.seconds * 1000), `${step.kind !== "step" ? "is-rest" : ""} ${p.paused ? "is-paused" : ""}`)
         : `<p class="vt-pl-big">${step.reps}</p><p class="vt-pl-hint">repeticiones</p>`}
     </div>
     <p class="vt-pl-next">Siguiente: <b>${nextStep ? esc(nextStep.name) + (nextStep.side ? `, lado ${nextStep.side}` : "") : "Fin del circuito"}</b></p>
@@ -1788,11 +1795,153 @@ function goToTab(tab) {
   render();
 }
 
+/* ------------------------- Movimiento entre pantallas -------------------------
+   render() reconstruye todo el DOM. Para que la pantalla no salte, antes de
+   reemplazarlo se guarda lo viejo (motionBefore) y después se anima la
+   diferencia (motionAfter): la pantalla vieja sale como una copia inerte
+   ("fantasma") y la nueva entra. El DOM nuevo ya está puesto y se puede tocar
+   desde el primer cuadro: nunca hay que esperar a que termine una animación. */
+let skipScreenMotion = false; // el deslizamiento entre pestañas ya movió la pantalla
+let lastTapEl = null;         // qué se tocó: de ahí sale el título que viaja
+let shownPlayerPos = null;    // paso del reproductor que ya se animó
+
+// Qué pantalla se ve y a qué profundidad: decide si se entra, se vuelve o se cambia de lado.
+function screenInfo() {
+  if (ui.progressDetail) return { key: `ex:${ui.progressDetail}`, depth: 2 };
+  if (ui.sessionDetail && ui.tab === "progreso") return { key: `ses:${ui.sessionDetail}`, depth: 2 };
+  if (ui.tab === "rutinas" && ui.editingRoutine) return { key: "editor", depth: 1 };
+  if (ui.tab === "rutinas" && ui.activeSession && !ui.sessionMinimized) return { key: "live", depth: 1, up: true };
+  if (ui.tab === "ejercicios" && ui.manageGroups) return { key: "groups", depth: 1 };
+  return { key: `tab:${ui.tab}`, depth: 0, order: NAV_ITEMS.findIndex((n) => n.id === ui.tab) };
+}
+let shownScreen = null;
+const layerKind = (l) => l.dataset.a || l.className.split(" ")[0];
+const motionEase = () => cssVar("--ease") || "ease-out";
+
+function motionBefore() {
+  if (!appReady || reducedMotion() || document.hidden) return null;
+  const tapped = lastTapEl?.isConnected ? lastTapEl.closest(".vt-routine-row, .vt-cat-row, .vt-exrow, .vt-recent, .vt-hist-row, .vt-lib-row, .vt-block")
+    ?.querySelector(".vt-routine-name, .vt-cat-name, .vt-exrow-name, .vt-recent-name, .vt-ex-name-btn") : null;
+  return {
+    main: $app.querySelector("main.vt-content:not(.vt-tab-preview)"), y: window.scrollY,
+    layers: [...$app.querySelectorAll(".vt-modal-backdrop, .vt-player, .vt-summary-overlay")],
+    title: tapped && { el: tapped, rect: tapped.getBoundingClientRect(), text: tapped.textContent.trim() },
+    vol: document.getElementById("live-vol")?.textContent,
+  };
+}
+
+// Copia inerte de algo que ya no está: se anima y se borra sola. Sin ids ni
+// acciones, para que nada (ni un toque, ni otra función) la confunda con lo real.
+function ghostOut(node, cls, frames, ms) {
+  node.querySelectorAll("[id], [data-a], [data-i], [data-c]").forEach((x) => { ["id", "data-a", "data-i", "data-c"].forEach((k) => x.removeAttribute(k)); });
+  const g = document.createElement("div");
+  g.className = `vt-ghost ${cls}`;
+  g.inert = true;
+  g.setAttribute("aria-hidden", "true");
+  g.append(node);
+  document.body.append(g);
+  frames(g).forEach(([el, kf]) => el?.animate(kf, { duration: ms, easing: motionEase(), fill: "forwards" }));
+  setTimeout(() => g.remove(), ms + 20);
+}
+
+function motionAfter(b) {
+  const now = screenInfo(), was = shownScreen;
+  shownScreen = now;
+  const skip = skipScreenMotion; skipScreenMotion = false;
+  if (!b) { shownPlayerPos = playerPosKey(); return; }
+  if (was && was.key !== now.key && !skip && !tutorial) screenMotion(b, was, now);
+  layerMotion(b);
+  playerMotion();
+  if (ui.anim?.kind === "check" && b.vol) rollVolume(b.vol);
+}
+
+function screenMotion(b, was, now) {
+  const main = $app.querySelector("main.vt-content"), ease = motionEase();
+  document.querySelectorAll(".vt-ghost-screen").forEach((g) => g.remove()); // cambios muy seguidos: solo el último
+  const vertical = now.up || was.up;
+  const fwd = now.depth !== was.depth ? now.depth > was.depth : (now.order ?? 0) >= (was.order ?? 0);
+  const move = (px) => vertical ? `translateY(${px}px)` : `translateX(${px}px)`;
+  const inFrom = vertical ? (fwd ? 48 : 0) : fwd ? 36 : -36;
+  const outTo = vertical ? (fwd ? 0 : 64) : fwd ? -24 : 24;
+  // El título de la fila tocada viaja hasta el título de la pantalla que se abre.
+  const head = fwd && b.title && main.querySelector(".vt-header-title-sm");
+  const travels = head && head.textContent.trim() === b.title.text;
+  if (travels) b.title.el.style.visibility = "hidden";
+  if (b.main) {
+    b.main.style.marginTop = `${-b.y}px`;
+    ghostOut(b.main, "vt-ghost-screen", (g) => [[g, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: move(outTo) }]]], 180);
+  }
+  main.animate([{ opacity: 0, transform: travels ? "none" : move(inFrom) }, { opacity: 1, transform: "none" }], { duration: 260, easing: ease });
+  if (!travels) return;
+  requestAnimationFrame(() => { // después del scrollTo de quien abrió la pantalla
+    if (!head.isConnected) return;
+    const to = head.getBoundingClientRect(), from = b.title.rect;
+    const k = Math.min(1.6, Math.max(0.5, parseFloat(getComputedStyle(b.title.el).fontSize) / parseFloat(getComputedStyle(head).fontSize) || 1));
+    head.animate([{ transformOrigin: "0 0", transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${k})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 320, easing: ease });
+  });
+}
+
+// Hojas y pantallas completas: suben al abrir y bajan al cerrar. Una hoja que
+// solo se redibujó, o que ya se cerró arrastrándola, no se anima.
+function layerMotion(b) {
+  const layers = [...$app.querySelectorAll(".vt-modal-backdrop, .vt-player, .vt-summary-overlay")], ease = motionEase();
+  const before = b.layers.map(layerKind), after = layers.map(layerKind);
+  const top = layers[layers.length - 1], old = b.layers[b.layers.length - 1];
+  const entering = top && !before.includes(layerKind(top));
+  if (entering) {
+    const panel = top.querySelector(":scope > .vt-modal");
+    if (panel) {
+      const center = top.matches(".is-center");
+      panel.animate([center ? { opacity: 0, transform: "scale(.95)" } : { transform: "translateY(100%)" }, { opacity: 1, transform: "none" }], { duration: center ? 180 : 300, easing: ease });
+      if (!b.layers.length) top.animate([{ backgroundColor: "rgba(0,0,0,0)" }, {}], { duration: 200 });
+    } else top.animate([{ opacity: 0, transform: "translateY(40px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: ease });
+  } else if (old && !after.includes(layerKind(old))) {
+    const panel = old.querySelector(":scope > .vt-modal");
+    if (panel?.style.transform) return; // se cerró arrastrando
+    old.removeAttribute("data-a"); old.removeAttribute("style");
+    old.classList.add("vt-ghost-layer");
+    ghostOut(old, "vt-ghost-sheet", () => panel
+      ? [[panel, [{ transform: "none", opacity: 1 }, old.matches(".is-center") ? { opacity: 0, transform: "scale(.97)" } : { transform: "translateY(100%)" }]], [old, [{}, { backgroundColor: "rgba(0,0,0,0)" }]]]
+      : [[old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(48px)" }]]], 200);
+  }
+}
+
+// Reproductor: al cambiar de paso, el nombre y el número entran desde el lado
+// al que se avanza; al terminar, el anillo se completa.
+const playerPosKey = () => { const p = ui.activeSession?.player; return p ? (p.done ? Infinity : p.pos) : null; };
+function playerMotion() {
+  const pos = playerPosKey(), was = shownPlayerPos;
+  shownPlayerPos = pos;
+  if (pos === null || was === null || pos === was) return;
+  const dir = pos > was ? 1 : -1;
+  document.querySelectorAll(".vt-player .vt-pl-now > *").forEach((el, i) => el.animate(
+    [{ opacity: 0, transform: `translateX(${28 * dir}px)` }, { opacity: 1, transform: "none" }], { duration: 260, delay: i * 25, easing: motionEase(), fill: "backwards" }));
+  if (pos === Infinity) document.querySelector(".vt-pl-ring-on")?.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 800, delay: 150, easing: motionEase(), fill: "backwards" });
+}
+
+// Volumen de la sesión: sube contando desde el valor anterior al marcar una serie.
+function rollVolume(from) {
+  const el = document.getElementById("live-vol");
+  const n = (t) => +String(t).replace(/\D/g, "");
+  const a = n(from), z = n(el?.textContent), t0 = performance.now();
+  if (!el || a === z) return;
+  const final = el.textContent;
+  let last = null;
+  const tick = (t) => {
+    if (!el.isConnected || (last !== null && el.textContent !== last)) return; // otro render, o se editó un valor
+    const k = Math.min(1, Math.max(0, (t - t0) / 420)), e = 1 - (1 - k) ** 3;
+    el.textContent = last = k < 1 ? Math.round(a + (z - a) * e).toLocaleString("es-CL") : final;
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  tick(t0);
+}
+
 function render() {
+  const motion = motionBefore();
   if (undoState && ui.activeSession?.id !== undoState.sessionId) hideUndoToast();
   // Para el ayudante de diálogos (setupDialogs): ¿había uno abierto y qué
   // control tenía el foco antes de reconstruir el DOM?
-  const dialogWasOpen = !!document.querySelector(DIALOG_SEL);
+  const dialogWasOpen = !!$app.querySelector(DIALOG_SEL);
   const prevFocusKey = controlKey(document.activeElement);
   exerciseStatsCache = null; // se recalcula una sola vez por render, la primera vez que alguien lo pida
   sessionPRCache = null;
@@ -1863,6 +2012,7 @@ function render() {
   tutorialSync();
   if (settings.exerciseGuides) hydrateMedia();
   syncPlayer();
+  motionAfter(motion);
   syncBackGuard();
 }
 
@@ -1902,7 +2052,10 @@ function runAnimHooks() {
     if (el) animateHeight(el, 0, el.offsetHeight, 220);
   }
   if (a.kind === "summary") startSummaryCount();
-  if (a.from) { // colapsar / expandir un bloque: de su alto anterior al nuevo
+  if (a.kind === "fold") { // carpeta o grupo que se abre o se cierra
+    const el = document.querySelector(`[data-fold="${CSS.escape(a.key)}"]`);
+    if (el) animateHeight(el, a.from, el.offsetHeight, 240);
+  } else if (a.from) { // colapsar / expandir un bloque: de su alto anterior al nuevo
     const el = document.querySelector(`[data-ex-block="${a.key}"]`);
     if (el) animateHeight(el, a.from, el.offsetHeight, a.ms);
   }
@@ -1986,10 +2139,10 @@ function controlKey(el) {
 }
 
 const focusablesIn = (root) => [...root.querySelectorAll(FOCUSABLE_SEL)].filter((x) => x.getClientRects().length);
-const topDialog = () => { const all = document.querySelectorAll(DIALOG_SEL); return all[all.length - 1] || null; };
+const topDialog = () => { const all = $app.querySelectorAll(DIALOG_SEL); return all[all.length - 1] || null; };
 
 function setupDialogs(wasOpen, prevFocusKey) {
-  const layers = [...document.querySelectorAll(DIALOG_SEL)];
+  const layers = [...$app.querySelectorAll(DIALOG_SEL)];
   const top = layers[layers.length - 1];
   $app.querySelector(".vt-frame").inert = !!top;
   layers.forEach((l) => { l.inert = l !== top; });
@@ -2399,7 +2552,7 @@ function routinesHTML() {
     const inFolder = routines.filter((r) => r.folderId === f.id);
     // openFolders persiste en settings — por defecto (array vacío) todas colapsadas.
     const collapsed = !(settings.openFolders || []).includes(f.id);
-    return `<div class="vt-folder">
+    return `<div class="vt-folder" data-fold="${esc(f.id)}">
       <div class="vt-folder-head-row">
         <button class="vt-folder-toggle" data-a="folder-toggle" data-id="${esc(f.id)}">
           ${icon(collapsed ? "chevDown" : "chevUp", 16)}
@@ -4186,7 +4339,7 @@ function mountChart(animate = true) {
     chart = mountBars("prog-canvas", buckets, volume,
       (v) => inTons ? `${(v / 1000).toLocaleString("es-CL", { maximumFractionDigits: 1 })}t` : fmtNum(v),
       (v) => `${fmtNum(v)} kg`, `Volumen ${per}`);
-    const map = exMap();
+    const map = histMap();
     [
       mountBars("jumps-canvas", buckets, sumBy((s) => sessionJumps(s, map)), fmtNum, (v) => `${fmtNum(v)} saltos`, `Saltos en gimnasio, ${per}`),
       mountBars("load-canvas", buckets, sumBy((s) => sessionLoad(s) || 0), fmtNum, (v) => `${fmtNum(v)} UA`, `Carga ${per}`),
@@ -4362,7 +4515,7 @@ function exercisesListHTML() {
     // settings.openExerciseGroups.
     const open = searching ? true : openSaved.has(g);
     const thisMonth = list.filter((e) => stats[e.id] && stats[e.id].lastDate >= monthAgo).length;
-    return `<div class="vt-group-block" style="border-left-color:${groupColor(g) || "var(--line)"}">
+    return `<div class="vt-group-block" data-fold="${esc(g)}" style="border-left-color:${groupColor(g) || "var(--line)"}">
       <button type="button" class="vt-folder-toggle" data-a="exgroup-toggle" data-name="${esc(g)}" style="width:100%">
         ${icon(open ? "chevUp" : "chevDown", 16)}
         <span class="vt-group-title" style="margin:0">${esc(g)}</span>
@@ -5365,7 +5518,7 @@ function sessionSummaryHTML() {
       : `<button class="vt-text-btn" data-a="summary-sync-routine">${!sum.routineDiff.added.length && !sum.routineDiff.removed.length
         ? "Actualizar el circuito en la rutina" : `Actualizar "${esc(sum.routineDiff.routineName)}" con estos cambios`}</button>`}`);
 
-  const saveAsRoutineSection = sum.routineId !== null ? "" : section("Sesión libre", sum.savedAsRoutine
+  const saveAsRoutineSection = sum.routineId !== null || !sum.exercisesSnapshot.some((e) => isCircuit(e) || exMap()[e.exerciseId]) ? "" : section("Sesión libre", sum.savedAsRoutine
     ? `<span class="vt-sum-done">${icon("check", 12)} Guardada como rutina</span>`
     : `<button class="vt-text-btn" data-a="summary-save-as-routine">Guardar como rutina</button>`);
 
@@ -6346,7 +6499,7 @@ function endTabSwipe(e) {
   const ms = reduce ? 0 : Math.round(120 + 160 * Math.abs(target - d.dx) / d.width);
   const finish = () => {
     clearTabSwipe(d);
-    if (commit) { goToTab(d.neighbor); window.scrollTo(0, 0); }
+    if (commit) { skipScreenMotion = true; goToTab(d.neighbor); window.scrollTo(0, 0); }
   };
   if (!ms) { finish(); return; }
   placeTabSwipe(d, target, ms);
@@ -6409,6 +6562,7 @@ document.addEventListener("click", (e) => {
   // que lo soltó no debe además ejecutar la acción normal del elemento
   // (ej. el toggle de colapsar de una fila colapsada) — ver long-press más abajo.
   if (Date.now() < suppressClickUntil) return;
+  lastTapEl = e.target; // de ahí sale el título que viaja al abrir una pantalla
   // Tocar fuera de un músculo o de los saltos limpia el detalle del mapa muscular.
   if (!e.target.closest?.('[data-a="bodymap-pick"]') && document.querySelector(".vt-bodymap .is-picked")) clearBodyMapPicks();
   const el = e.target.closest("[data-a]");
@@ -6551,6 +6705,7 @@ document.addEventListener("click", (e) => {
       open.has(id) ? open.delete(id) : open.add(id);
       settings.openFolders = [...open];
       persistSettings();
+      ui.anim = { kind: "fold", key: id, from: el.closest("[data-fold]").offsetHeight };
       render();
       break;
     }
@@ -7220,6 +7375,7 @@ document.addEventListener("click", (e) => {
       open.has(name) ? open.delete(name) : open.add(name);
       settings.openExerciseGroups = [...open];
       persistSettings();
+      ui.anim = { kind: "fold", key: name, from: el.closest("[data-fold]").offsetHeight };
       render();
       break;
     }
