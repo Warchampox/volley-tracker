@@ -490,6 +490,8 @@ const ui = {
   detailOverRoutines: false, // el detalle de ejercicio se abrió encima de la sesión o del editor ("Ver detalle")
   circuitSheet: null,     // null | {ctx, idx, draft, view: choose|main|step|intervals, stepIdx, iv} — editor del circuito
   savedCircuitsSheet: false, // Ajustes → Circuitos guardados
+  exercisesSection: "exercises", // pestaña Ejercicios: "exercises" | "circuits"
+  sessionEdit: null, // "Corregir" una sesión terminada: { id, draft }
   renameCircuit: null,    // null | {id, name} — renombrar un circuito guardado
   historyQuery: "",       // buscador del historial (dentro de Progreso), filtra por nombre de rutina/sesión
   historyRange: "todo",   // "todo" | "1m" | "3m" | "1a" — se aplica en conjunto (AND) con historyQuery
@@ -843,7 +845,28 @@ const fmtStepValue = (st) => st.mode === "reps" ? `${num(st.reps)} reps` : fmtSe
 const restWords = (sec) => sec < 60 ? `${sec} s` : sec % 60 ? `${fmtSecs(sec)} min` : `${sec / 60} min`;
 const CIRCUIT_LOG0 = () => ({ roundsDone: 0, elapsedSec: 0, completed: false, startedAt: null });
 
-function newCircuit(name = "Circuito") {
+// "Circuito", "Circuito 2"…: el primero que no choque con un guardado.
+function freeCircuitName(base = "Circuito") {
+  const used = new Set(circuits.map((c) => normalizeName(c.name)));
+  if (!used.has(normalizeName(base))) return base;
+  for (let n = 2; ; n++) if (!used.has(normalizeName(`${base} ${n}`))) return `${base.slice(0, 55)} ${n}`;
+}
+// ¿Está este circuito entre los guardados? "saved" (igual), "changed" (viene de
+// uno, pero acá se cambió) o "none".
+const circuitConf = (c) => JSON.stringify([c.name.trim(), c.rounds, c.restBetweenRounds, c.restBetweenSteps,
+  c.steps.map((s) => [s.exerciseId || "", s.exerciseId ? "" : s.label, s.mode, s.mode === "reps" ? s.reps : s.seconds, !!s.eachSide, num(s.weight)])]);
+function circuitSavedState(c) {
+  if (circuits.some((x) => circuitConf(x) === circuitConf(c))) return "saved";
+  return circuits.some((x) => x.id === c.templateId) ? "changed" : "none";
+}
+// Botón que ofrece guardarlo, bajo el circuito en la sesión y al terminarlo.
+function circuitSaveBtnHTML(c, idx) {
+  const st = circuitSavedState(c);
+  if (st === "saved" || ui.activeSession?.practice) return "";
+  return `<button class="vt-text-btn vt-cir-save" data-a="circuit-save-template" data-id="${idx}">${icon("download", 16)} ${st === "changed" ? "Actualizar el circuito guardado" : "Guardar en mis circuitos"}</button>`;
+}
+
+function newCircuit(name = freeCircuitName()) {
   return { kind: "circuit", id: uid("cir"), name, rounds: 2, restBetweenRounds: 60, restBetweenSteps: 0, steps: [] };
 }
 function newStep(over = {}) {
@@ -917,6 +940,7 @@ function circuitBlockHTML(c, idx, ctx) {
         ${circuitStepRowsHTML(c) || `<p class="vt-cir-empty">Sin pasos todavía</p>`}
       </div>
       ${live && !log.completed ? `<button class="vt-cir-cta" data-a="circuit-play" data-id="${esc(idx)}" ${c.steps.length ? "" : "disabled"}>${icon("playFill", 16)} ${inProgress ? "Continuar circuito" : "Iniciar circuito"}</button>` : ""}
+      ${live && c.steps.length ? circuitSaveBtnHTML(c, idx) : ""}
     </div>
   </div>`;
 }
@@ -932,11 +956,11 @@ function circuitSheetHTML() {
   let body;
   if (cs.view === "choose") {
     const row = (a, label, sub, extra = "") => `<button class="vt-modal-row" data-a="${a}" ${extra}><span class="vt-modal-row-text">${label}<small>${sub}</small></span></button>`;
-    body = head("Agregar circuito", `<button class="vt-btn-ghost" data-a="cir-close" aria-label="Cerrar">${icon("x", 18)}</button>`)
+    body = head(cs.ctx === "library" ? "Nuevo circuito" : "Agregar circuito", `<button class="vt-btn-ghost" data-a="cir-close" aria-label="Cerrar">${icon("x", 18)}</button>`)
       + `<div class="vt-modal-body">
         ${row("cir-empty", "Circuito vacío", "Arma los pasos uno por uno")}
         ${row("cir-intervals", "Intervalos", "Trabajo y descanso que se repiten, como 40/20 × 8")}
-        ${circuits.length ? `<p class="vt-section-eyebrow vt-cir-saved-head">Guardados</p>` + circuits.map((c) =>
+        ${cs.ctx !== "library" && circuits.length ? `<p class="vt-section-eyebrow vt-cir-saved-head">Guardados</p>` + circuits.map((c) =>
           row("cir-use-saved", esc(c.name), esc(circuitSummary(c)), `data-id="${esc(c.id)}"`)).join("") : ""}
       </div>`;
   } else if (cs.view === "intervals") {
@@ -990,8 +1014,8 @@ function circuitSheetHTML() {
           <button class="vt-text-btn vt-howto-link" data-a="cir-step-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Agregar paso</button>
           <button class="vt-text-btn vt-howto-link" data-a="cir-rest-add" ${c.steps.length >= 40 ? "disabled" : ""}>+ Descanso</button>
         </div>
-        <label class="vt-cir-field vt-cir-savetpl"><span>Guardar en mis circuitos</span>
-          <input type="checkbox" class="vt-switch" data-c="cir-save-tpl" ${cs.saveTpl ? "checked" : ""} autocomplete="off"></label>
+        ${cs.ctx === "library" ? "" : `<label class="vt-cir-field vt-cir-savetpl"><span>${circuits.some((x) => x.id === c.templateId) ? "Cambiar también el guardado" : "Guardar en mis circuitos"}</span>
+          <input type="checkbox" class="vt-switch" data-c="cir-save-tpl" ${cs.saveTpl ? "checked" : ""} autocomplete="off"></label>`}
       </div>`;
   }
   return `<div class="vt-modal-backdrop" data-a="cir-backdrop">
@@ -1015,7 +1039,16 @@ function commitCircuitSheet() {
   const cs = ui.circuitSheet;
   const c = cs.draft;
   if (!c.steps.length) { askAlert("Agrega al menos un paso."); return false; }
-  c.name = c.name.trim() || "Circuito";
+  c.name = c.name.trim() || freeCircuitName();
+  if (cs.ctx === "library") { // Ejercicios → Circuitos: se edita el guardado mismo
+    const i = circuits.findIndex((x) => x.id === cs.tplId);
+    if (circuits.some((x, j) => j !== i && normalizeName(x.name) === normalizeName(c.name))) { askAlert(`Ya hay un circuito guardado llamado "${c.name}".`); return false; }
+    const { log, templateId, ...tpl } = c;
+    if (i >= 0) circuits[i] = { ...tpl, id: cs.tplId }; else circuits.push({ ...tpl, id: uid("cirt") });
+    persistCircuits();
+    ui.circuitSheet = null;
+    return true;
+  }
   const list = itemsList(cs.ctx);
   if (!list) { ui.circuitSheet = null; return true; }
   let item;
@@ -1056,7 +1089,14 @@ function saveCircuitTemplate(c) {
     showPillToast("Circuito guardado en tus circuitos");
     render();
   };
-  if (same >= 0 && own < 0) askConfirm(`Ya hay un circuito guardado llamado "${circuits[same].name}". ¿Reemplazarlo?`, put, { label: "Reemplazar" });
+  if (same >= 0 && own < 0) askConfirm(`Ya hay un circuito guardado llamado "${circuits[same].name}". ¿Reemplazarlo o guardar este con otro nombre?`, put, { label: "Reemplazar",
+    cancelLabel: "Guardar aparte", onNo: () => { // nunca se pierde: queda con el primer nombre libre
+      const id = uid("cirt");
+      circuits.push({ ...tpl, id, name: freeCircuitName(tpl.name) });
+      c.templateId = id;
+      persistCircuits();
+      showPillToast(`Guardado como "${circuits[circuits.length - 1].name}"`);
+    } });
   else put();
 }
 // Copia de una plantilla para una rutina o sesión: ids nuevos y unida a su plantilla.
@@ -1279,6 +1319,7 @@ function playerHTML() {
         <p class="vt-pl-big vt-pl-big-fin">${c.log.roundsDone}/${c.rounds}</p>
         <p class="vt-pl-finline">vueltas en ${fmtMinSec(c.log.elapsedSec)} min</p>
       </div>
+      ${circuitSaveBtnHTML(c, p.idx)}
       <button class="vt-cir-cta" data-a="player-close">Volver a la sesión</button>
     </div>`;
   const seq = circuitSequence(c), step = seq[p.pos];
@@ -1803,6 +1844,7 @@ function render() {
     ${ui.shareText ? shareTextModalHTML() : ""}
     ${ui.creditsSheet ? creditsSheetHTML() : ""}
     ${ui.howToSheet ? howToSheetHTML() : ""}
+    ${ui.sessionEdit ? sessionEditHTML() : ""}
     ${ui.savedCircuitsSheet ? savedCircuitsSheetHTML() : ""}
     ${ui.renameCircuit ? renameCircuitHTML() : ""}
     ${ui.circuitSheet ? circuitSheetHTML() : ""}
@@ -1821,6 +1863,7 @@ function render() {
   tutorialSync();
   if (settings.exerciseGuides) hydrateMedia();
   syncPlayer();
+  syncBackGuard();
 }
 
 /* ---------------------------------- Animaciones ----------------------------------
@@ -2419,12 +2462,12 @@ function actionsMenuHTML(p) {
     folder: [r("folder-edit", "pencil", "Renombrar"),
       ...(settings.exerciseGuides ? [r("folder-share", "share", "Compartir carpeta")] : []),
       r("folder-del", "trash", "Eliminar", true)],
-    session: [r("hist-del", "trash", "Eliminar", true)],
+    session: [r("session-edit", "pencil", "Corregir series"), r("hist-del", "trash", "Eliminar", true)],
     exercise: [r("ex-edit", "pencil", "Editar"), r("ex-del", "trash", "Eliminar", true)],
     exname: [r("ex-edit", "pencil", "Editar ejercicio"), r("exname-detail", "barbell", "Ver detalle")],
-    circuit: [r("circuit-edit", "pencil", "Editar circuito"), r("circuit-save-template", "download", "Guardar circuito para reusar"),
+    circuit: [r("circuit-edit", "pencil", "Editar circuito"), r("circuit-save-template", "download", "Guardar en mis circuitos"),
       r("circuit-del", "trash", "Eliminar", true)],
-    savedcircuit: [r("saved-circuit-rename", "pencil", "Renombrar"), r("saved-circuit-del", "trash", "Eliminar", true)],
+    savedcircuit: [r("library-edit", "pencil", "Editar"), r("library-dup", "copy", "Duplicar"), r("saved-circuit-rename", "pencil", "Renombrar"), r("saved-circuit-del", "trash", "Eliminar", true)],
   }[p.sheet] || [];
   const firstDanger = rows.findIndex((x) => x.danger);
   return rows.map((x, i) => (i === firstDanger && i > 0 ? '<div class="vt-pop-sep"></div>' : "") + x.html).join("");
@@ -3058,6 +3101,27 @@ function doneListHTML(list, prIds, withNotes = false) {
 
 // Pantalla completa que se abre al tocar una sesión del historial. Mismo
 // encabezado que el detalle de ejercicio (volver + eyebrow + título + ⋯).
+// "Corregir series" de una sesión terminada: se edita una copia (ui.sessionEdit)
+// y recién "Guardar" la escribe. Volumen, récords y mapa salen solos del historial.
+function sessionEditHTML() {
+  const d = ui.sessionEdit.draft;
+  return `<div class="vt-modal-backdrop" data-a="session-edit-cancel">
+    <div class="vt-modal vt-cir-sheet" data-stop="1">
+      <div class="vt-modal-head"><h2 class="vt-modal-title">Corregir series</h2><button class="vt-text-btn vt-cir-listo" data-a="session-edit-save">Guardar</button></div>
+      <div class="vt-modal-body vt-cir-body">${d.exercises.map((e, ei) => {
+        if (isCircuit(e)) return `<div class="vt-sedit"><h3>${esc(e.name)}</h3>
+          <div class="vt-cir-field"><span>Vueltas hechas</span><span class="vt-stepper"><button data-a="sedit-round" data-ex="${ei}" data-d="-1" aria-label="Menos">−</button><b class="vt-num">${num(e.log?.roundsDone)}</b><button data-a="sedit-round" data-ex="${ei}" data-d="1" aria-label="Más">+</button></span></div></div>`;
+        const type = exType(e.exerciseId), cols = setColumns(type, exUnilateral(e.exerciseId)).filter((c) => c.f);
+        return `<div class="vt-sedit"><h3>${esc(exName(e.exerciseId))}</h3>
+          <div class="vt-sedit-row is-head"><span></span>${cols.map((c) => `<span>${c.cap}</span>`).join("")}<span></span></div>
+          ${e.sets.map((st, si) => `<div class="vt-sedit-row"><span class="vt-num">${typePrefix(getSetType(st)) || si + 1}</span>
+            ${cols.map((c) => { const v = c.f === "seconds" ? fmtClockInput(num(st.seconds)) : c.f === "repsL" ? repsL(st) : c.f === "repsR" ? repsR(st) : num(st[c.f]);
+              return `<input type="${c.f === "seconds" ? "text" : "number"}" inputmode="${c.f === "weight" ? "decimal" : "numeric"}" min="0" class="vt-input vt-num vt-set-input" value="${v}" data-i="sedit" data-f="${c.f}" data-ex="${ei}" data-set="${si}" aria-label="Serie ${si + 1}, ${c.cap}" autocomplete="off">`; }).join("")}
+            <button class="vt-btn-ghost" data-a="sedit-del" data-ex="${ei}" data-set="${si}" aria-label="Quitar serie ${si + 1}">${icon("x", 16)}</button></div>`).join("")}
+        </div>`; }).join("")}</div>
+    </div></div>`;
+}
+
 function sessionDetailHTML() {
   const s = sessions.find((x) => x.id === ui.sessionDetail);
   const dur = s.durationSec ? durationParts(s.durationSec) : { value: "—", unit: "" };
@@ -4312,7 +4376,31 @@ function exercisesListHTML() {
   return `${searching ? "" : recentExercisesHTML(stats)}<div class="vt-ex-groups">${groupsHTML}</div>`;
 }
 
+// Pestaña Ejercicios: el catálogo o los circuitos guardados.
+const exercisesTabsHTML = () => `<div class="vt-tabs">${[["exercises", "Ejercicios"], ["circuits", "Circuitos"]].map(([k, l]) =>
+  `<button class="${ui.exercisesSection === k ? "is-active" : ""}" data-a="exercises-section" data-section="${k}" aria-pressed="${ui.exercisesSection === k}">${l}</button>`).join("")}</div>`;
+
+function circuitsLibraryHTML() {
+  return `
+    <header class="vt-header">
+      ${tabHeaderHTML("Ejercicios")}
+      <div class="vt-head-actions"><button class="vt-btn-icon" data-a="library-new" aria-label="Nuevo circuito">${icon("plus", 24)}</button></div>
+    </header>
+    ${exercisesTabsHTML()}
+    ${circuits.length ? `<div class="vt-lib">${circuits.map((c) => `<div class="vt-lib-row">
+        <button class="vt-lib-main" data-a="library-edit" data-id="${esc(c.id)}">
+          <span class="vt-cat-name">${esc(c.name)}</span>
+          <span class="vt-lib-sub">${esc(circuitSummary(c))}</span>
+          <span class="vt-lib-sub">${sepJoin(c.steps.filter((s) => !isRestStep(s)).slice(0, 4).map((s) => esc(stepName(s))).concat(c.steps.filter((s) => !isRestStep(s)).length > 4 ? ["…"] : []))}</span>
+        </button>
+        <button class="vt-more-btn" data-a="sheet-open" data-kind="savedcircuit" data-id="${esc(c.id)}" aria-label="Opciones de ${esc(c.name)}">${icon("more", 18)}</button>
+        <button class="vt-play-btn" data-a="library-start" data-id="${esc(c.id)}" aria-label="Empezar ${esc(c.name)}">${icon("playFill", 18)}</button>
+      </div>`).join("")}</div>`
+    : emptyHTML("Sin circuitos guardados", "Crea uno acá, o toca \"Guardar en mis circuitos\" en uno que ya tengas en una sesión.", `<button class="vt-btn-primary" data-a="library-new">Crear circuito</button>`)}`;
+}
+
 function exercisesManagerHTML() {
+  if (ui.exercisesSection === "circuits") return circuitsLibraryHTML();
   return `
     <header class="vt-header">
       ${tabHeaderHTML("Ejercicios")}
@@ -4321,6 +4409,7 @@ function exercisesManagerHTML() {
         <button class="vt-btn-icon" data-a="ex-new" aria-label="Nuevo ejercicio">${icon("plus", 24)}</button>
       </div>
     </header>
+    ${exercisesTabsHTML()}
     <div class="vt-search" style="margin-bottom:var(--sp-4)">${icon("search", 16)}
       <input placeholder="Buscar ejercicio…" value="${esc(ui.exercisesQuery)}" data-i="exercises-q" aria-label="Buscar ejercicio" autocomplete="off">
     </div>
@@ -6969,6 +7058,37 @@ document.addEventListener("click", (e) => {
       render(); window.scrollTo(0, ui.detailReturnScroll || 0);
       ui.detailReturnScroll = 0;
       break;
+    case "session-edit": {
+      const s = sessions.find((x) => x.id === id);
+      if (s) { ui.sessionEdit = { id, draft: deepClone(s) }; render(); }
+      break;
+    }
+    case "session-edit-cancel": {
+      const close = () => { ui.sessionEdit = null; };
+      const same = JSON.stringify(sessions.find((x) => x.id === ui.sessionEdit.id)) === JSON.stringify(ui.sessionEdit.draft);
+      if (same) { close(); render(); } else askConfirm("Tienes correcciones sin guardar. ¿Descartarlas?", close, { label: "Descartar cambios", danger: true });
+      break;
+    }
+    case "sedit-del": ui.sessionEdit.draft.exercises[+el.dataset.ex].sets.splice(+el.dataset.set, 1); render(); break;
+    case "sedit-round": {
+      const c = ui.sessionEdit.draft.exercises[+el.dataset.ex];
+      const done = Math.min(c.rounds, Math.max(0, num(c.log?.roundsDone) + +el.dataset.d));
+      c.log = { ...CIRCUIT_LOG0(), ...c.log, roundsDone: done, completed: done >= c.rounds };
+      render();
+      break;
+    }
+    case "session-edit-save": {
+      const { id: sid, draft } = ui.sessionEdit;
+      const keep = draft.exercises.filter((e) => isCircuit(e) ? num(e.log?.roundsDone) > 0 : e.sets.length);
+      if (!keep.length) { askAlert("La sesión quedaría vacía. Si quieres borrarla, usa Eliminar en el mismo menú."); break; }
+      draft.exercises = normalizeLinks(keep, supersetGroups(draft.exercises));
+      sessions = sessions.map((x) => x.id === sid ? draft : x);
+      persistSessions();
+      ui.sessionEdit = null;
+      showPillToast("Sesión corregida");
+      render();
+      break;
+    }
     case "hist-del":
       askConfirm("¿Eliminar esta sesión del historial?", () => {
         sessions = sessions.filter((s) => s.id !== id);
@@ -7058,6 +7178,32 @@ document.addEventListener("click", (e) => {
     case "history-range": {
       ui.historyRange = el.dataset.range;
       render();
+      break;
+    }
+    case "exercises-section": ui.exercisesSection = el.dataset.section; render(); break;
+    case "library-new": ui.circuitSheet = { ctx: "library", idx: null, view: "choose" }; render(); break;
+    case "library-edit": {
+      const c = circuits.find((x) => x.id === id);
+      if (c) { ui.circuitSheet = { ctx: "library", tplId: id, idx: null, view: "main", draft: deepClone(c) }; render(); }
+      break;
+    }
+    case "library-dup": {
+      const c = circuits.find((x) => x.id === id);
+      if (c) { circuits.push({ ...copyCircuit(c), id: uid("cirt"), name: freeCircuitName(c.name) }); persistCircuits(); render(); }
+      break;
+    }
+    case "library-start": { // sesión con ese circuito, o se suma a la que está en curso
+      const tpl = circuits.find((x) => x.id === id);
+      if (!tpl) break;
+      const show = () => { ui.tab = "rutinas"; ui.sessionMinimized = false; render(); window.scrollTo(0, ui.activeSession.exercises.length > 1 ? document.body.scrollHeight : 0); };
+      if (ui.activeSession) {
+        askConfirm(`Hay una sesión en curso. ¿Agregarle "${tpl.name}"?`, () => { insertCircuit("live", circuitFromTemplate(tpl)); show(); }, { label: "Agregar a la sesión" });
+      } else {
+        runningTimer = null; stopRest();
+        ui.activeSession = { id: uid("ses"), routineId: null, routineName: tpl.name, date: new Date().toISOString(), explicitlyRemoved: [], exercises: [sessionCircuit(circuitFromTemplate(tpl))] };
+        ui.openExNotes.clear(); ui.collapsedExercises.clear();
+        show();
+      }
       break;
     }
     case "progress-section": ui.progressSection = el.dataset.section; render(); break;
@@ -7559,6 +7705,11 @@ document.addEventListener("input", (e) => {
     case "step-seconds": ui.circuitSheet.draft.steps[ui.circuitSheet.stepIdx].seconds = Math.min(3600, Math.max(1, Math.round(num(el.value)) || 1)); break;
     case "step-reps": ui.circuitSheet.draft.steps[ui.circuitSheet.stepIdx].reps = Math.min(500, Math.max(1, Math.round(num(el.value)) || 1)); break;
     case "step-weight": ui.circuitSheet.draft.steps[ui.circuitSheet.stepIdx].weight = Math.max(0, num(el.value)); break;
+    case "sedit": {
+      const st = ui.sessionEdit?.draft.exercises[+el.dataset.ex]?.sets[+el.dataset.set];
+      if (st) st[el.dataset.f] = el.dataset.f === "seconds" ? reformatClockInputLive(el) : Math.max(0, num(el.value));
+      break;
+    }
     case "session-name":
       if (ui.activeSession) ui.activeSession.routineName = el.value;
       break;
@@ -7953,6 +8104,44 @@ function tutorialLayout() {
 
 window.addEventListener("scroll", () => { if (tutorial) tutorialLayout(); }, { passive: true });
 window.addEventListener("resize", () => { if (tutorial) tutorialLayout(); });
+/* ------------------------------ Botón Atrás del teléfono ------------------------------
+   Atrás (Android, o el gesto del borde) hace lo mismo que la flecha o la ✕ de
+   lo que se está viendo; recién en Entrenar, sin nada abierto, sale de la app.
+   Mientras hay algo que cerrar existe UNA entrada extra en el historial del
+   navegador (backGuard), que se repone después de cada paso. */
+let backGuard = false, backIgnore = false;
+try { backGuard = !!history.state?.vbBack; } catch { /* sin historial */ }
+function backTarget() {
+  const click = (sel) => { const b = document.querySelector(sel); return b ? () => b.click() : null; };
+  const top = topDialog();
+  if (top) {
+    if (top.matches(".vt-summary-overlay")) return click('[data-a="summary-close"]');
+    if (top.matches(".vt-player")) return click(ui.activeSession?.player?.done ? '[data-a="player-close"]' : '[data-a="player-exit"]');
+    return top.matches("[data-a]") ? () => top.click() : () => {};
+  }
+  if (tutorial) return exitTutorial;
+  if (ui.exerciseEditMode) return click('[data-a="exercise-editmode-cancel"]');
+  const arrow = ["editor-cancel", "session-detail-close", "prog-detail-close", "groups-close"].map((x) => `main [data-a="${x}"]`).join(",");
+  if (document.querySelector(arrow)) return click(arrow);
+  if (ui.tab === "rutinas" && ui.activeSession && !ui.sessionMinimized) return click('[data-a="session-minimize"]');
+  return ui.tab !== "rutinas" ? () => goToTab("rutinas") : null;
+}
+function syncBackGuard() {
+  if (backIgnore) return; // hay un "atrás" nuestro en camino: se revisa al llegar
+  try {
+    const want = !!backTarget();
+    if (want && !backGuard) { history.pushState({ vbBack: 1 }, ""); backGuard = true; }
+    else if (!want && backGuard) { backGuard = false; backIgnore = true; history.back(); }
+  } catch { /* navegador sin historial: Atrás funciona como siempre */ }
+}
+window.addEventListener("popstate", () => {
+  if (backIgnore) { backIgnore = false; syncBackGuard(); return; }
+  if (!backGuard) return;
+  backGuard = false;
+  backTarget()?.();
+  setTimeout(syncBackGuard, 0);
+});
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && tutorial && !topDialog()) { e.preventDefault(); exitTutorial(); }
 });

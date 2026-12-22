@@ -1858,3 +1858,20 @@ input[type="file"] { display: none; }
 .vt-btn-ghost[data-a="session-note-toggle"].has-note { color: var(--text); }
 /* "Deshacer" y "Recargar" van sobre --surface-2: azul elevado (4,5:1 o más). */
 #undo-toast button, #update-toast button { color: var(--blue-text-elev); }
+
+/* Circuitos guardados (Ejercicios → Circuitos) y "Guardar en mis circuitos" en la sesión. */
+.vt-lib-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.vt-lib-main { flex: 1; min-width: 0; min-height: var(--touch); display: flex; flex-direction: column; gap: 2px; padding: 0; border: none; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.vt-lib-main .vt-cat-name { font-size: var(--fs-xl); font-weight: 600; }
+.vt-lib-sub { font-size: var(--fs-sm); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vt-cir-save { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); width: 100%; min-height: var(--touch); margin-top: var(--sp-1); }
+
+/* Corregir series de una sesión terminada. */
+.vt-sedit { padding: var(--sp-4) 0 var(--sp-2); }
+.vt-sedit h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-md); font-weight: 600; }
+.vt-sedit-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; border-top: 1px solid var(--line); color: var(--text-dim); }
+.vt-sedit-row.is-head { min-height: 0; border: none; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: var(--track); text-align: center; }
+.vt-sedit-row input { width: 100%; min-width: 0; }
+.vt-sedit-row > * { flex: 1 1 0; min-width: 0; }
+.vt-sedit-row > :first-child { flex: 0 0 24px; }
+.vt-sedit-row > :last-child { flex: 0 0 var(--touch); }
