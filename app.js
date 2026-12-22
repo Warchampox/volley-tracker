@@ -62,8 +62,9 @@ function freeGroupColor(c) {
   if (isSafeColor(c) && !used.has(c.toUpperCase())) return c;
   return GROUP_PALETTE.find((x) => !used.has(x.toUpperCase())) || GROUP_PALETTE[GROUP_PALETTE.length - 1];
 }
-// Ids que entran de un archivo: solo letras, números, "_" y "-" (nada que pueda romper el HTML).
-const ID_RE = /^[\w-]{1,64}$/;
+// Ids que entran de un archivo: letras (también con tilde o ñ), números y
+// "_ - . : espacio" (nada que pueda romper el HTML).
+const ID_RE = /^[\p{L}\p{M}\p{N}_.: -]{1,80}$/u;
 const isSafeId = (v) => typeof v === "string" && ID_RE.test(v);
 
 // Catálogo de fábrica (solo instalaciones nuevas). `muscles` sigue la tabla
@@ -183,6 +184,30 @@ const persistFolders = () => save("routine-folders", routineFolders);
 const persistGroups = () => save("exercise-groups", exerciseGroups);
 const persistCircuits = () => save("circuits", circuits);
 const persistDeleted = () => save("deleted-exercises", deletedExercises);
+
+// La app abierta en dos pestañas (o instalada y además en el navegador): cada
+// una tenía su copia en memoria y la última en guardar borraba lo de la otra.
+// Ahora la que no hizo el cambio relee lo guardado: al tiro (evento "storage")
+// y al volver a mirarla (una pestaña dormida puede perderse el evento).
+const SYNCED = {
+  routines: [() => routines, (v) => { routines = v; }], sessions: [() => sessions, (v) => { sessions = v; }],
+  "custom-exercises": [() => exercises, (v) => { exercises = v; }], settings: [() => settings, (v) => { settings = { ...settings, ...v }; }],
+  "routine-folders": [() => routineFolders, (v) => { routineFolders = v; }], "exercise-groups": [() => exerciseGroups, (v) => { exerciseGroups = v; }],
+  circuits: [() => circuits, (v) => { circuits = v; }], "deleted-exercises": [() => deletedExercises, (v) => { deletedExercises = v; }],
+};
+function syncFromStorage() {
+  if (!appReady || saveFailed) return; // si no se pudo guardar, la memoria es la que vale
+  let changed = false;
+  for (const [k, [get, set]] of Object.entries(SYNCED)) {
+    let raw = null;
+    try { raw = localStorage.getItem(k); } catch { return; }
+    if (raw === null || raw === JSON.stringify(get())) continue;
+    try { const before = JSON.stringify(get()); set(JSON.parse(raw)); if (JSON.stringify(get()) !== before) changed = true; } catch { /* dato ilegible: se queda lo de memoria */ }
+  }
+  // Con un campo enfocado no se redibuja (se perdería lo que se escribe): se verá en el próximo render.
+  if (changed && !document.activeElement?.matches?.("input, textarea")) render();
+}
+window.addEventListener("storage", (e) => { if (e.key === null || e.key in SYNCED) syncFromStorage(); });
 
 /* ----------------------- Imágenes de ejercicios (IndexedDB) -----------------------
    Excepción aprobada (2026-11-20): SOLO las imágenes de "Cómo se hace" viven en
@@ -315,7 +340,7 @@ async function addExerciseImage(exId, role, file) {
 // Nombre del ejercicio en un bloque de la sesión o del editor: un toque abre
 // el menú "Editar ejercicio" / "Ver detalle"; un toque largo sigue entrando a
 // Organizar (el long-press lo deja pasar y suppressClickUntil come el click).
-const exNameBtnHTML = (exId, name, ctx, idx) => !name ? esc("(eliminado)")
+const exNameBtnHTML = (exId, name, ctx, idx) => !exMap()[exId] ? esc(name || exName(exId)) // eliminado del catálogo: solo el nombre
   : `<button class="vt-ex-name-btn" data-a="exname-menu" data-id="${esc(exId)}" data-ctx="${ctx}" data-idx="${idx}" aria-haspopup="dialog">${esc(name)}</button>`;
 
 // ¿El ejercicio tiene guía (imagen o pasos)? Solo con las guías encendidas.
@@ -390,12 +415,13 @@ function cleanCircuit(c) {
     };
   });
   if (!steps.length) return null;
+  const linked = isSafeId(c.templateId) ? { templateId: c.templateId } : {};
   const out = {
     kind: "circuit", id: typeof c.id === "string" ? c.id : uid("cir"), name: String(c.name || "Circuito").slice(0, 60),
     rounds: clamp(c.rounds, 1, 20, 1),
     restBetweenRounds: Math.min(600, Math.max(0, Math.round(num(c.restBetweenRounds)))),
     restBetweenSteps: Math.min(120, Math.max(0, Math.round(num(c.restBetweenSteps)))),
-    steps,
+    steps, ...linked,
   };
   if (c.log && typeof c.log === "object") out.log = {
     roundsDone: Math.min(out.rounds, Math.max(0, Math.round(num(c.log.roundsDone)))),
@@ -424,7 +450,7 @@ function cleanHowTo(ex) {
 function persistActiveSession() {
   if (ui.activeSession && !ui.activeSession.practice) { // la del tutorial nunca se guarda
     ui.activeSession.runningTimerInfo = runningTimer
-      ? { exIdx: runningTimer.exIdx, setIdx: runningTimer.setIdx, startedAt: runningTimer.startedAt }
+      ? { exIdx: runningTimer.exIdx, setIdx: runningTimer.setIdx, startedAt: runningTimer.startedAt, savedAt: Date.now() }
       : null;
     ui.activeSession.collapsedIdx = [...ui.collapsedExercises];
     ui.activeSession.restInfo = rest ? { ends: rest.ends, total: rest.total } : null;
@@ -751,19 +777,30 @@ function computeSupersetLabels(items) {
   return labels;
 }
 
-// Superseries sin compañero: el primero de la lista, el que va después de un
-// circuito y el que perdió al de arriba (`before`: mapa ítem → su anterior de
-// antes del cambio) quedan con linkPrev = false. Se llama tras eliminar, tras
-// soltar un arrastre, al guardar Organizar y al finalizar la sesión.
+// Superseries después de un cambio. `before` (supersetGroups, sacado ANTES del
+// cambio) dice a qué grupo pertenecía cada ítem: los que siguen juntos siguen
+// unidos, aunque se haya ido el del medio o hayan cambiado de orden; nadie se
+// une a un ejercicio de otro grupo. Sin `before`, solo suelta al primero de la
+// lista y al que va después de un circuito. Se llama tras eliminar (en
+// Organizar, del catálogo o un circuito), tras soltar un arrastre, al guardar
+// Organizar y al finalizar la sesión.
 function normalizeLinks(list, before = null) {
   list.forEach((it, i) => {
-    if (!it.linkPrev) return;
     const prev = list[i - 1];
-    if (!prev || isCircuit(it) || isCircuit(prev) || (before && before.get(it) !== prev)) it.linkPrev = false;
+    if (!prev || isCircuit(it) || isCircuit(prev)) { if (it.linkPrev) it.linkPrev = false; return; }
+    if (!before || !before.has(it)) return;
+    const together = before.get(it) === before.get(prev);
+    if (!!it.linkPrev !== together) it.linkPrev = together;
   });
   return list;
 }
-const prevMap = (list) => new Map(list.map((it, i) => [it, list[i - 1]]));
+function supersetGroups(list) {
+  let g = 0;
+  return new Map(list.map((it, i) => {
+    if (!i || !it.linkPrev || isCircuit(it) || isCircuit(list[i - 1])) g++;
+    return [it, g];
+  }));
+}
 // Identidad de un ítem de la lista: el ejercicio, o el id del circuito.
 const itemKey = (x) => isCircuit(x) ? x.id : x.exerciseId;
 const removedEntry = (x) => isCircuit(x) ? { id: x.id, name: x.name, circuit: true } : { id: x.exerciseId, name: exName(x.exerciseId) };
@@ -988,10 +1025,12 @@ function commitCircuitSheet() {
     item = c;
     if (cs.ctx === "live") {
       const log = { ...(old?.log || CIRCUIT_LOG0()) };
-      log.roundsDone = Math.min(num(log.roundsDone), c.rounds);
-      log.completed = log.roundsDone >= c.rounds && log.roundsDone > 0;
       const conf = (x) => JSON.stringify([x.steps, x.rounds, x.restBetweenRounds, x.restBetweenSteps]);
-      if (old && conf(old) !== conf(c)) { delete log.pos; delete log.left; } // otra secuencia: el paso guardado ya no sirve
+      if (old && conf(old) !== conf(c)) { // otra secuencia: el paso guardado y las vueltas saltadas ya no sirven
+        log.roundsDone = Math.min(num(log.roundsDone), c.rounds);
+        log.completed = log.roundsDone >= c.rounds && log.roundsDone > 0;
+        delete log.pos; delete log.left; delete log.skipped;
+      } // si solo cambió el nombre, el registro queda como estaba
       if (!log.completed) ui.collapsedExercises.delete(cs.idx);
       item = { ...c, log };
     }
@@ -1196,7 +1235,10 @@ function playerTick() {
   if (!p || p.done || p.paused) return;
   if (playerCatchUp()) return;
   const step = circuitSequence(playerCircuit())[p.pos];
-  if (step.mode !== "time") return;
+  if (step.mode !== "time") { // esperando "Listo": el tiempo también se guarda cada ~2 s
+    if (Date.now() - (p.savedAt || 0) > 2000) { p.savedAt = Date.now(); persistActiveSession(); }
+    return;
+  }
   const left = playerLeftMs(p, step);
   const secs = Math.max(0, Math.ceil(left / 1000));
   const big = document.getElementById("pl-big"), bar = document.getElementById("pl-bar");
@@ -1397,7 +1439,7 @@ function organizeFooterHTML() {
 // es el id que espera mountSortables para ese contexto. Todo lee y escribe
 // sobre el borrador (exerciseEditDraft); el array real no se toca hasta Guardar.
 function organizeViewHTML(listId) {
-  const map = exMap();
+  const map = histMap();
   const list = ui.exerciseEditDraft;
   const ssLabels = computeSupersetLabels(list);
   return `
@@ -2249,7 +2291,7 @@ function mountSortables() {
         if (evt.oldIndex === evt.newIndex) return;
         // La manija (y por lo tanto el drag) solo existe en modo Organizar —
         // reordena el borrador, nunca el array real directamente.
-        const before = prevMap(ui.exerciseEditDraft);
+        const before = supersetGroups(ui.exerciseEditDraft);
         const [moved] = ui.exerciseEditDraft.splice(evt.oldIndex, 1);
         ui.exerciseEditDraft.splice(evt.newIndex, 0, moved);
         normalizeLinks(ui.exerciseEditDraft, before);
@@ -2269,7 +2311,7 @@ function mountSortables() {
         if (settings.vibrate) navigator.vibrate?.(10); // confirma que se soltó
         if (pinchCancelledDrag) { pinchCancelledDrag = false; render(); return; }
         if (evt.oldIndex === evt.newIndex) return;
-        const before = prevMap(ui.exerciseEditDraft);
+        const before = supersetGroups(ui.exerciseEditDraft);
         const [moved] = ui.exerciseEditDraft.splice(evt.oldIndex, 1);
         ui.exerciseEditDraft.splice(evt.newIndex, 0, moved);
         normalizeLinks(ui.exerciseEditDraft, before);
@@ -2622,7 +2664,7 @@ function isExerciseComplete(e) {
 function trainActiveHTML() {
   if (ui.exerciseEditMode) return organizeViewHTML("session-exercise-list");
   const s = ui.activeSession;
-  const map = exMap();
+  const map = histMap(); // un ejercicio eliminado a mitad de la sesión conserva su nombre y su tipo
   const vol = sessionVolume(s, true);
   const list = s.exercises;
   const ssLabels = computeSupersetLabels(list);
@@ -2894,11 +2936,11 @@ const HISTORY_RANGE_DAYS = { "1m": 30, "3m": 90, "1a": 365 };
 
 // Buscador + rango son AND, no se reemplazan entre sí.
 function filteredSessions() {
-  const q = ui.historyQuery.trim().toLowerCase();
+  const q = normalizeName(ui.historyQuery).trim();
   const days = HISTORY_RANGE_DAYS[ui.historyRange];
   const cutoff = days ? Date.now() - days * 86400000 : null;
   return sessions.filter((s) => {
-    if (q && !s.routineName.toLowerCase().includes(q)) return false;
+    if (q && !normalizeName(s.routineName).includes(q)) return false;
     if (cutoff && new Date(s.date).getTime() < cutoff) return false;
     return true;
   });
@@ -3211,16 +3253,16 @@ function computeAllPRs() {
         if (getSetType(st)) return;
         if (type === "time") {
           const v = num(st.seconds);
-          if (v > 0 && v > prior.maxS) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: map[exId]?.name || "(ejercicio eliminado)", type, metric: "seconds", value: v });
+          if (v > 0 && v > prior.maxS) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: exName(exId), type, metric: "seconds", value: v });
         } else if (type === "bodyweight") {
           if (num(st.weight) > 0) {
-            if (num(st.weight) > prior.maxW) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: map[exId]?.name || "(ejercicio eliminado)", type, metric: "weight", value: num(st.weight) });
+            if (num(st.weight) > prior.maxW) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: exName(exId), type, metric: "weight", value: num(st.weight) });
           } else {
             const r = uni ? Math.min(repsL(st), repsR(st)) : num(st.reps);
-            if (!prior.anyLastre && r > 0 && r > prior.maxR) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: map[exId]?.name || "(ejercicio eliminado)", type, metric: "reps", value: r });
+            if (!prior.anyLastre && r > 0 && r > prior.maxR) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: exName(exId), type, metric: "reps", value: r });
           }
         } else {
-          if (num(st.weight) > 0 && num(st.weight) > prior.maxW) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: map[exId]?.name || "(ejercicio eliminado)", type, metric: "weight", value: num(st.weight) });
+          if (num(st.weight) > 0 && num(st.weight) > prior.maxW) hits.push({ date: s.date, sessionId: s.id, exerciseId: exId, exerciseName: exName(exId), type, metric: "weight", value: num(st.weight) });
         }
         prior.maxW = Math.max(prior.maxW, num(st.weight));
         prior.maxR = Math.max(prior.maxR, uni ? Math.min(repsL(st), repsR(st)) : num(st.reps));
@@ -3745,7 +3787,7 @@ function featuredSheetHTML() {
 // ¿Se sugiere este 1RM estimado? Solo peso × reps; sin 1RM guardado, o si
 // difiere más de 5 % del guardado (mismo umbral en el detalle y en el resumen).
 function suggestsOneRM(exId, est) {
-  if (exType(exId) !== "weight" || !(est > 0)) return false;
+  if (!exMap()[exId] || exType(exId) !== "weight" || !(est > 0)) return false;
   const saved = num(exMap()[exId]?.oneRM);
   return !(saved > 0) || Math.abs(est - saved) / saved > 0.05;
 }
@@ -3974,8 +4016,8 @@ function progressHTML() {
 // "Saltos en gimnasio": solo aparece si algún ejercicio que cuenta como
 // saltos tiene historial. Sin alertas ni umbrales — solo el dato.
 function jumpsSectionHTML() {
-  const map = exMap();
-  if (!sessions.some((s) => sessionJumps(s) > 0)) return "";
+  const map = histMap(); // con los eliminados: el historial no cambia
+  if (!sessions.some((s) => sessionJumps(s, map) > 0)) return "";
   // Comparación justa: esta semana (que va a medias) contra la semana pasada
   // HASTA el mismo día y hora, no contra la semana pasada completa.
   const now = Date.now(), weekStart = mondayOf(new Date()).getTime(), WEEK = 7 * 86400000;
@@ -4234,7 +4276,7 @@ function exercisesListHTML() {
   if (groups.length === 0) return emptyHTML("Sin ejercicios todavía", "Creemos el primero con el botón +.", "");
 
   const stats = exerciseStats();
-  const q = ui.exercisesQuery.trim().toLowerCase();
+  const q = normalizeName(ui.exercisesQuery).trim(); // sin tildes, igual que el selector
   const searching = q.length > 0;
   const openSaved = openExerciseGroups();
   const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -4249,7 +4291,7 @@ function exercisesListHTML() {
 
   const groupsHTML = groups.map((g) => {
     const list = byGroup[g];
-    const matches = (searching ? list.filter((e) => e.name.toLowerCase().includes(q)) : list).slice().sort(order);
+    const matches = (searching ? list.filter((e) => normalizeName(e.name).includes(q)) : list).slice().sort(order);
     if (searching && matches.length === 0) return ""; // grupo sin coincidencias: se oculta mientras se busca
     // Mientras se busca, los grupos con coincidencias se auto-expanden
     // (ignorando el estado guardado); al vaciar el buscador vuelve a regir
@@ -4912,7 +4954,7 @@ function finishSession() {
       const flags = prFlags(type, e.sets, priorStats(e.exerciseId), uni);
       const bestIdx = flags.lastIndexOf(true);
       if (bestIdx === -1) {
-        if (oneRM) oneRMOnly.push({ exerciseId: e.exerciseId, exerciseName: map[e.exerciseId]?.name || "(ejercicio eliminado)", suggestedOneRM: oneRM });
+        if (oneRM) oneRMOnly.push({ exerciseId: e.exerciseId, exerciseName: exName(e.exerciseId), suggestedOneRM: oneRM });
         continue;
       }
       const st = e.sets[bestIdx];
@@ -4920,7 +4962,7 @@ function finishSession() {
       // el PR); repsL/repsR se guardan aparte para el formato compacto de fmtSet.
       const hit = {
         exerciseId: e.exerciseId,
-        exerciseName: map[e.exerciseId]?.name || "(ejercicio eliminado)",
+        exerciseName: exName(e.exerciseId),
         type,
         weight: num(st.weight),
         reps: uni ? Math.min(repsL(st), repsR(st)) : num(st.reps),
@@ -4946,9 +4988,9 @@ function finishSession() {
     const mapped = s.exercises
       .map((e) => isCircuit(e) ? (({ pos, left, skipped, ...log }) => ({ ...e, log }))(e.log || CIRCUIT_LOG0()) : ({ ...e, sets: e.sets.filter((st) => st.done).map(({ doneAt, ...st }) => st) })); // doneAt era solo para la sugerencia de duración
     const kept2 = mapped.map((e) => isCircuit(e) ? e.log?.roundsDone > 0 : e.sets.length > 0); // un circuito sin iniciar no cuenta
-    // Un ejercicio unido a uno que no se hizo deja de estar en superserie.
-    mapped.forEach((e, i) => { if (e.linkPrev && !kept2[i - 1]) e.linkPrev = false; });
-    const cleaned = { ...kept, durationSec, exercises: normalizeLinks(mapped.filter((e, i) => kept2[i])) };
+    // De una superserie quedan unidos solo los que se hicieron.
+    const groups = supersetGroups(mapped);
+    const cleaned = { ...kept, durationSec, exercises: normalizeLinks(mapped.filter((e, i) => kept2[i]), groups) };
 
     // Diff contra la rutina guardada (si esta sesión vino de una): solo
     // informativo hasta que el usuario confirme sincronizarla desde el resumen.
@@ -4960,7 +5002,7 @@ function finishSession() {
         const originalIds = new Set(routine.exercises.map((re) => isCircuit(re) ? re.id : re.exerciseId));
         const finalIds = new Set(exItems(cleaned.exercises).map((e) => e.exerciseId));
         const routineCircuits = new Map(routine.exercises.filter(isCircuit).map((c) => [c.id, c]));
-        const conf = (c) => { const { log, ...rest } = c; return JSON.stringify(rest); };
+        const conf = (c) => { const { log, templateId, ...rest } = c; return JSON.stringify(rest); }; // guardarlo para reusar no es cambiarlo
         const added = [...finalIds].filter((eid) => !originalIds.has(eid) && map[eid])
           .map((eid) => ({ id: eid, name: map[eid]?.name || "(ejercicio eliminado)" }))
           .concat(cleaned.exercises.filter((c) => isCircuit(c) && !routineCircuits.has(c.id)).map((c) => ({ id: c.id, name: c.name, circuit: c })));
@@ -5024,7 +5066,7 @@ function finishSession() {
   // duración sugerida ya puesta (inicio → última serie marcada, si se sabe).
   const withDuration = () => {
     const start = new Date(s.date).getTime();
-    const rawSec = Math.round((Date.now() - start) / 1000);
+    const rawSec = Math.max(0, Math.round((Date.now() - start) / 1000)); // el reloj del teléfono puede haber cambiado
     if (rawSec <= 2.5 * 3600) { save(rawSec); return; }
     const lastDone = Math.max(0, ...exItems(s.exercises).flatMap((e) => e.sets.filter((st) => st.done && st.doneAt).map((st) => st.doneAt)),
       ...s.exercises.filter((c) => isCircuit(c) && c.log?.startedAt).map((c) => Date.parse(c.log.startedAt) + num(c.log.elapsedSec) * 1000));
@@ -5466,8 +5508,10 @@ function buildExportData(kind) {
     return { ...base, routines, "routine-folders": routineFolders.filter((f) => folderIds.has(f.id)),
       ...exportableExercises(new Set(routines.flatMap((r) => itemExerciseIds(r.exercises)))) };
   }
-  if (kind === "sessions")
-    return { ...base, sessions, ...exportableExercises(new Set(sessions.flatMap((x) => itemExerciseIds(x.exercises)))) };
+  if (kind === "sessions") {
+    const used = new Set(sessions.flatMap((x) => itemExerciseIds(x.exercises)));
+    return { ...base, sessions, ...exportableExercises(used), "deleted-exercises": Object.fromEntries(Object.entries(deletedExercises).filter(([k]) => used.has(k))) };
+  }
   if (kind === "exercises") return { ...base, ...exportableExercises(null) };
   return { ...base, routines, "routine-folders": routineFolders, sessions, "custom-exercises": exercises, "exercise-groups": exerciseGroups, circuits, "deleted-exercises": deletedExercises, settings };
 }
@@ -5879,6 +5923,10 @@ function processImportedData(data) {
   };
   const applyPartial = async (withSessions) => {
     let nEx = 0, nRt = 0, nSes = 0;
+    if (withSessions && data["deleted-exercises"]) { // para calcular bien el historial que llega; no vuelven al catálogo
+      deletedExercises = { ...data["deleted-exercises"], ...deletedExercises };
+      persistDeleted();
+    }
     if (Array.isArray(inGroups)) {
       // Solo grupos que no existen (por nombre): no pisa los colores propios.
       for (const g of inGroups)
@@ -6516,7 +6564,7 @@ document.addEventListener("click", (e) => {
       // "Guardar cambios" (exercise-editmode-save), comparando contra el
       // array real que sigue intacto.
       const indices = [...ui.selectedExercises];
-      const before = prevMap(ui.exerciseEditDraft);
+      const before = supersetGroups(ui.exerciseEditDraft);
       indices.slice().sort((a, b) => b - a).forEach((i) => ui.exerciseEditDraft.splice(i, 1));
       normalizeLinks(ui.exerciseEditDraft, before); // el que quedó sin su compañero de arriba sale de la superserie
       ui.selectedExercises.clear();
@@ -6786,8 +6834,8 @@ document.addEventListener("click", (e) => {
       ui.tab = "rutinas"; ui.progressDetail = null; ui.sessionDetail = null; ui.manageGroups = false;
       render(); window.scrollTo(0, 0);
       break;
-    case "rest-cancel": stopRest(); break;
-    case "rest-adjust": adjustRest(num(el.dataset.delta)); break;
+    case "rest-cancel": stopRest(); persistActiveSession(); break; // guardado al tiro: si no, volvía al recargar
+    case "rest-adjust": adjustRest(num(el.dataset.delta)); persistActiveSession(); break;
 
     /* Resumen de sesión */
     case "summary-apply-1rm": {
@@ -6828,7 +6876,7 @@ document.addEventListener("click", (e) => {
           id: uid("rt"),
           name: sum.routineName,
           folderId: null,
-          exercises: sum.exercisesSnapshot.map((e) => {
+          exercises: normalizeLinks(sum.exercisesSnapshot.filter((e) => isCircuit(e) || exMap()[e.exerciseId]).map((e) => { // sin los eliminados del catálogo
             if (isCircuit(e)) return copyCircuit(e); // misma configuración, sin el registro
             const t = exType(e.exerciseId);
             // La plantilla sale de las series efectivas (sin C/D/F): la última y cuántas fueron.
@@ -6846,7 +6894,7 @@ document.addEventListener("click", (e) => {
               linkPrev: !!e.linkPrev,
               note: e.note || "",
             };
-          }),
+          })),
           updatedAt: new Date().toISOString(),
         };
         routines = [newRoutine, ...routines];
@@ -7071,7 +7119,7 @@ document.addEventListener("click", (e) => {
         const ctx = itemsCtx();
         if (ctx === "live" && ui.activeSession.routineId)
           (ui.activeSession.explicitlyRemoved ??= []).push(removedEntry(c));
-        const before = prevMap(list);
+        const before = supersetGroups(list);
         list.splice(+id, 1);
         normalizeLinks(list, before);
         shiftAfterRemoval(+id, ctx);
@@ -7187,18 +7235,19 @@ document.addEventListener("click", (e) => {
       askConfirm(msg, () => {
         const name = exName(id); // antes de sacarlo del catálogo: los pasos de circuitos se quedan con el nombre
         const unlink = (list) => list.forEach((x) => { if (isCircuit(x)) x.steps.forEach((st) => { if (st.exerciseId === id) { st.exerciseId = null; st.label = name.slice(0, 60); } }); });
-        routines = routines.map((r) => ({ ...r, exercises: r.exercises.filter((x) => isCircuit(x) || x.exerciseId !== id) }));
+        const without = (list) => normalizeLinks(list.filter((x) => isCircuit(x) || x.exerciseId !== id), supersetGroups(list));
+        routines = routines.map((r) => ({ ...r, exercises: without(r.exercises) }));
         routines.forEach((r) => unlink(r.exercises));
         unlink(circuits); persistCircuits();
         unlink(ui.activeSession?.exercises || []);
         sessions.forEach((x) => unlink(x.exercises)); persistSessions();
         // Editor abierto y sesión en curso: fuera los ítems sueltos (en la sesión, solo si no tenían series hechas).
-        if (ui.editingRoutine) { unlink(ui.editingRoutine.exercises); ui.editingRoutine.exercises = normalizeLinks(ui.editingRoutine.exercises.filter((x) => isCircuit(x) || x.exerciseId !== id)); }
+        if (ui.editingRoutine) { unlink(ui.editingRoutine.exercises); ui.editingRoutine.exercises = without(ui.editingRoutine.exercises); }
         if (ui.activeSession) {
-          const list = ui.activeSession.exercises;
+          const list = ui.activeSession.exercises, groups = supersetGroups(list);
           for (let i = list.length - 1; i >= 0; i--)
             if (!isCircuit(list[i]) && list[i].exerciseId === id && !list[i].sets.some((st) => st.done)) { list.splice(i, 1); shiftAfterRemoval(i, "live"); }
-          normalizeLinks(list);
+          normalizeLinks(list, groups);
         }
         // El historial se sigue calculando con su tipo, lado, saltos, grupo y músculos.
         const gone = exercises.find((x) => x.id === id);
@@ -7235,7 +7284,8 @@ document.addEventListener("click", (e) => {
       const group = document.getElementById("exm-group").value;
       const type = document.getElementById("exm-type").value;
       if (!name) { askAlert("Ponle un nombre al ejercicio."); break; }
-      if (exercises.some((x) => x.id !== ui.exerciseModal.id && normalizeName(x.name) === normalizeName(name))) { askAlert(`Ya hay un ejercicio llamado "${name}".`); break; }
+      const prevName = exercises.find((x) => x.id === ui.exerciseModal.id)?.name; // si no cambió, no se revisa: puede haber gemelos de antes
+      if (name !== prevName && exercises.some((x) => x.id !== ui.exerciseModal.id && normalizeName(x.name) === normalizeName(name))) { askAlert(`Ya hay un ejercicio llamado "${name}".`); break; }
       const ormVal = num(document.getElementById("exm-onerm")?.value);
       const oneRM = ormVal > 0 ? ormVal : undefined; // en tiempo solo se oculta: no se pierde si vuelve a peso
       const uniVal = document.getElementById("exm-unilateral")?.checked;
@@ -7514,7 +7564,7 @@ document.addEventListener("input", (e) => {
       break;
     case "editor-target": {
       const it = ui.editingRoutine?.exercises[+el.dataset.idx];
-      if (it) it[el.dataset.field] = el.dataset.field === "targetSeconds" ? reformatClockInputLive(el) : num(el.value);
+      if (it) it[el.dataset.field] = el.dataset.field === "targetSeconds" ? reformatClockInputLive(el) : Math.max(0, num(el.value));
       // Cálculo de kg en vivo al editar el % (sin render, patrón #live-vol).
       if (it && el.dataset.field === "targetPercent") {
         const span = document.getElementById("pct-calc-" + el.dataset.idx);
@@ -7554,7 +7604,7 @@ document.addEventListener("input", (e) => {
       if (!st) break;
       const f = el.dataset.f;
       if (f === "seconds") st.seconds = reformatClockInputLive(el);
-      else st[f] = num(el.value);
+      else st[f] = Math.max(0, num(el.value)); // nunca negativos
       // Actualiza el contador de volumen en vivo sin re-dibujar (para no perder el foco).
       const live = document.getElementById("live-vol");
       if (live && ui.activeSession) live.textContent = Math.round(sessionVolume(ui.activeSession, true)).toLocaleString("es-CL");
@@ -7911,6 +7961,8 @@ document.addEventListener("keydown", (e) => {
 // después de dejar de scrollear, solo con la sesión a la vista (no minimizada,
 // sin Organizar ni el resumen encima).
 let restoreScrollY = 0;
+const TIMER_RESUME_MS = 5 * 60 * 1000;
+let timerStoppedAt = null; // segundos en que quedó un cronómetro al recuperar la sesión mucho después
 let scrollSaveTimer = null;
 window.addEventListener("scroll", () => {
   clearTimeout(scrollSaveTimer);
@@ -7952,14 +8004,18 @@ window.addEventListener("scroll", () => {
     if (savedActiveSession.runningTimerInfo) {
       const info = savedActiveSession.runningTimerInfo;
       const st = savedActiveSession.exercises[info.exIdx]?.sets?.[info.setIdx];
-      // baseValue = el "seconds" que ese set ya tenía guardado (mismo criterio
-      // que set-timer al arrancar): sigue contando desde ahí, no desde cero.
-      if (st) runningTimer = { exIdx: info.exIdx, setIdx: info.setIdx, startedAt: num(info.startedAt) || Date.now(), baseValue: 0 }; // como arranca set-timer
+      const lastSeen = num(info.savedAt) || num(info.startedAt);
+      // Cerrada menos de 5 minutos: sigue contando como si nada. Más que eso,
+      // nadie estuvo haciendo la serie: queda en lo último que se guardó (si no,
+      // una plancha terminaba en horas y con un récord falso).
+      if (st && Date.now() - lastSeen <= TIMER_RESUME_MS) runningTimer = { exIdx: info.exIdx, setIdx: info.setIdx, startedAt: num(info.startedAt) || Date.now(), baseValue: 0 };
+      else if (st) { st.seconds = Math.max(0, Math.round((lastSeen - num(info.startedAt)) / 1000)); timerStoppedAt = st.seconds; }
     }
     // Descanso que seguía corriendo: se rearma si todavía no venció.
     const ri = savedActiveSession.restInfo;
     if (ri && num(ri.ends) > Date.now()) { rest = { ends: num(ri.ends), total: num(ri.total) || 1, timer: setInterval(tickRest, 250) }; }
-    showRecoveredToast();
+    if (timerStoppedAt === null) showRecoveredToast();
+    else showPillToast(`El cronómetro se detuvo en ${fmtClockInput(timerStoppedAt)}`);
   }
 }
 
@@ -8020,7 +8076,7 @@ function applyUpdate() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") swRegistration?.update().catch(() => {});
+  if (document.visibilityState === "visible") { syncFromStorage(); swRegistration?.update().catch(() => {}); }
 });
 
 if ("serviceWorker" in navigator) {
