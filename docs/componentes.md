@@ -142,6 +142,8 @@ Patrones (reutilizar, no inventar variantes):
   acción que tocar el fondo) y devuelve el foco al botón que lo abrió.
   Un modal nuevo no necesita nada extra si usa `.vt-modal-backdrop` con
   `data-a` de cierre.
+  Arriba queda el que se dibuja último: en render(), la pregunta
+  (`confirmDialog`) y el aviso (`infoDialog`) van después de TODAS las hojas.
 - Menú flotante (`popoverHTML`, `positionPopover`, `closePopover`,
   `ui.popover`): componente ÚNICO para menús chicos anclados a un botón.
   Panel `--surface-2`, radio `--r-lg`, sombra 0 12px 32px, ancho según el

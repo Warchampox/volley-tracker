@@ -173,6 +173,15 @@ prueba("lo que sale animado no bloquea la app", async () => {
   const a = await abrir(); await a.tocar("tab", '[data-tab="ejercicios"]'); await a.tocar("ex-new"); await a.tocar("ex-modal-cancel"); a.leer("render()");
   igual(a.leer('document.querySelector(".vt-frame").inert'), false); await espera(500); igual(a.leer('document.querySelectorAll(".vt-ghost").length'), 0, "copias sin borrar"); a.cerrar();
 });
+prueba("las preguntas y los avisos salen encima de la hoja abierta", async () => {
+  const a = await abrir({ sessions: [sesion("a", 1, [{ exerciseId: "sq", sets: [serie(60, 5)] }])] });
+  const seToca = (accion) => a.leer(`(() => { const b = document.querySelector('#app button[data-a="${accion}"]'); return !!b && !b.closest("[inert]"); })()`);
+  await a.tocar("tab", '[data-tab="progreso"]'); await a.tocar("progress-section", '[data-section="historial"]'); await a.tocar("session-detail-open");
+  await a.tocar("sheet-open", '[data-kind="session"]'); await a.tocar("session-edit"); await a.escribir('[data-i="sedit"][data-f="weight"]', "70"); await a.tocar("session-edit-cancel");
+  igual(seToca("confirm-yes"), true, "pregunta de Corregir series"); await a.tocar("confirm-yes"); igual(a.leer("!!ui.sessionEdit"), false);
+  await a.tocar("session-detail-close"); await a.tocar("tab", '[data-tab="ejercicios"]'); await a.tocar("exercises-section", '[data-section="circuits"]');
+  await a.tocar("library-new"); await a.tocar("cir-empty"); await a.tocar("cir-done"); igual(seToca("info-dialog-close"), true, "aviso de circuito sin pasos"); a.cerrar();
+});
 prueba("Atrás: cierra lo de más arriba, de a un paso", async () => {
   const a = await abrir(); const atras = async () => { a.leer("backTarget()?.()"); await espera(200); };
   await a.tocar("tab", '[data-tab="ejercicios"]'); a.leer("settings.openExerciseGroups = groupNames(); render()"); await a.tocar("prog-detail-open"); await a.tocar("sheet-open", '[data-kind="exercise"]');

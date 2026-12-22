@@ -1982,8 +1982,6 @@ function render() {
     ${ui.sessionSummary ? sessionSummaryHTML() : ""}
     ${ui.durationDialog ? durationDialogHTML() : ""}
     ${ui.tutorialOffer ? tutorialOfferHTML() : ""}
-    ${ui.confirmDialog ? confirmDialogHTML() : ""}
-    ${ui.infoDialog ? infoDialogHTML() : ""}
     ${ui.folderModal ? folderModalHTML() : ""}
     ${ui.movingRoutineId && !ui.folderModal ? moveRoutineHTML() : ""}
     ${ui.actionSheet ? actionSheetHTML() : ""}
@@ -1998,6 +1996,8 @@ function render() {
     ${ui.renameCircuit ? renameCircuitHTML() : ""}
     ${ui.circuitSheet ? circuitSheetHTML() : ""}
     ${ui.picker === "circuit-step" ? pickerHTML() : ""}
+    ${ui.confirmDialog ? confirmDialogHTML() : ""}
+    ${ui.infoDialog ? infoDialogHTML() : ""}
     ${ui.popover ? popoverHTML() : ""}`;
 
   updateRestBar();
