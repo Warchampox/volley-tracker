@@ -217,3 +217,13 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   toma la sombra como parte de la persona y anota el nivel al calibrar.
 - Simulación con pasadas seguidas (144): la v3 perdía 41 y se atrasaba cada vez
   más; la v4 no pierde ninguna. No toca la app: `CACHE_NAME` no cambia.
+
+## 2026-12-22 — Página de cámara, versión 5
+- La v4 seguía aprendiendo a la persona como fondo, más lento. Comprobado con las
+  fotos de una prueba en casa: la parte reconocida de la polera bajó de 95 % en
+  la calibración a 16 % en la última pasada; el mismo detector sin seguir
+  aprendiendo reconoce 69 a 100 %. Ahora lo calibrado no cambia nunca. Si la luz
+  cambia mucho, se calibra de nuevo.
+- Si el celular se inclina más de 3° o cambia casi toda la imagen, avisa y pide
+  calibrar. Antes seguía diciendo "Listo".
+- No toca la app: `CACHE_NAME` no cambia.

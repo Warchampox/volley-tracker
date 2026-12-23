@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
     <button class="main" id="copy">Copiar resultado</button>
     <p id="copyMsg" role="status" class="dim">Copia un texto corto para pegarlo en el chat. No incluye fotos.</p>
     <button id="fresh">Buscar versión nueva de esta página</button>
-    <p class="dim">Versión 4</p>
+    <p class="dim">Versión 5</p>
   </section>
 </main>
 <script>
@@ -102,7 +102,7 @@ const G = 96, TRAVEL = 12; // avance mínimo antes de cruzar, en columnas
 function makeDetector() {
   const N = G * G, C = (G - 1) / 2, bg = new Float32Array(N * 3), lo = new Float32Array(N * 3).fill(999), hi = new Float32Array(N * 3).fill(-999), LO = new Float32Array(N * 3), HI = new Float32Array(N * 3), v = new Float32Array(N * 3); // v: luz, rojo-verde, azul-verde
   const lum = new Int32Array(511), mask = new Uint8Array(N), BINS = 8 * 13 * 13, who = new Float32Array(BINS), back = new Float32Array(BINS), like = new Uint8Array(BINS);
-  let seen = 0, tallNeed = 0.15 * G, hold = 0, known = false, prev = null, trail = [], pend = null, moved = 0, still = 0, tall = [], frames = 0;
+  let seen = 0, tallNeed = 0.15 * G, known = false, prev = null, trail = [], pend = null, moved = 0, still = 0, tall = [], frames = 0;
   const bin = (R, g, b, gain) => { // color sin el cambio general de luz
     const y = Math.min(255, (R + 2 * g + b) / 4 * gain), k = (v) => Math.min(12, Math.max(0, Math.round(v * gain / 8) + 6));
     return (y >> 5) * 169 + k(R - g) * 13 + k(b - g);
@@ -190,23 +190,17 @@ function makeDetector() {
         const P = smooth(who), B = smooth(back); let good = 0, all = 0;
         for (let i = 0; i < BINS; i++) { like[i] = P[i] + 2e-4 > (B[i] + 2e-4) * 1.2 ? 1 : 0; all += who[i]; if (like[i]) good += who[i]; }
         tall.sort((a, b) => a - b); const h = tall[tall.length >> 1];
-        tallNeed = Math.max(8, Math.min(G / 2, h * 0.4)); known = true; hold = t; forget();
+        tallNeed = Math.max(8, Math.min(G / 2, h * 0.4)); known = true; forget();
         return { size: h / G, clear: good / all };
       }
       compare(px);
-      if (mode === "idle") { // el fondo sigue a la luz y a las ramas, pero NUNCA mientras estás en la imagen:
-        // si no, te va aprendiendo como fondo y después te ve tarde o no te ve.
-        spot(); if (group(px, tallNeed / 2)) hold = t;
-        if (t - hold > 700) {
-          for (let k = 0; k < N * 3; k++) { const s = (hi[k] - lo[k]) * 0.0003; lo[k] += s; hi[k] -= s; if (v[k] < lo[k]) lo[k] += (v[k] - lo[k]) * 0.1; if (v[k] > hi[k]) hi[k] += (v[k] - hi[k]) * 0.1; }
-          if (++frames % 30 === 0) widen();
-          for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) bg[i * 3 + c] += (px[i * 4 + c] * gain - bg[i * 3 + c]) * 0.02;
-        }
-        forget();
-        let out = 0; for (let i = 0; i < N; i++) out += mask[i];
-        moved = out > N / 2 ? moved + 1 : 0; return moved > 20 ? { moved: true } : null; // cambió casi toda la imagen
-      }
-      spot(); const o = group(px);
+      spot();
+      let out = 0; for (let i = 0; i < N; i++) out += mask[i];
+      moved = out > N * 0.55 ? moved + 1 : 0; if (moved > 10) return { moved: true }; // cambió casi toda la imagen
+      // Lo aprendido al calibrar NO se toca nunca más. Seguir aprendiendo el fondo, aun con
+      // resguardos, terminaba aprendiendo a la persona: se la veía tarde y por partes.
+      if (mode === "idle") { forget(); return null; }
+      const o = group(px);
       return cross(o, t);
     },
   };
@@ -333,7 +327,7 @@ function seen(t, m, now) {
   const mode = { sal: "", fondo: "empty", parate: "stand" }[run.phase] ?? ((walk ? now > run.quiet : run.phase === "corriendo" && t > run.go + minMs(d)) ? "watch" : "idle");
   const hit = mode && det.feed(sctx.getImageData(0, 0, G, G).data, t, mode);
   if (!hit) return;
-  if (hit.moved) { cal = false; warn(); finish("El celular se movió. Alinéalo y calibra de nuevo", true); return; }
+  if (hit.moved) { lost(); return; }
   if (mode === "stand") { known(hit); return; }
   const shot = { t: hit.t, how: hit.how, d, mode: run.mode, lat: run.lat, ms: walk ? null : hit.t - run.go };
   report.shots.push(shot); addShot(walk ? "Te vi pasar" : `${secs(shot.ms)} s`, walk ? `${new Date().toLocaleTimeString("es-CL")}, ${shot.how}` : `${d} m, ${shot.how}`);
@@ -353,7 +347,7 @@ function calibrate() {
   later(60000, () => { report.cal = "no la reconoció"; warn(); finish("No te pude reconocer. Revisa que tu cuerpo se vea entero sobre la raya", true); });
 }
 function known(c) {
-  stopSounds(); cal = true; report.cal = `porte ${Math.round(c.size * 100)} % del alto, nivel ${$("level").textContent}`;
+  stopSounds(); cal = true; restG = grav; report.cal = `porte ${Math.round(c.size * 100)} % del alto, nivel ${$("level").textContent}`;
   addShot("Así te reconozco", c.size < 0.18 ? "Te ve poco: acércate, o usa ropa distinta al fondo" : "Lo rosado tiene que cubrir casi todo tu cuerpo");
   beep(ctx.currentTime + 0.02, 1320); beep(ctx.currentTime + 0.22, 1320); go();
 }
@@ -398,16 +392,26 @@ document.addEventListener("visibilitychange", async () => {
 });
 
 // Ladeo respecto de la vertical (o de la horizontal si está acostado). El giro hacia los lados no se puede medir así: se alinea con la raya.
-let lastLevel = 0;
-addEventListener("devicemotion", (e) => {
-  const g = e.accelerationIncludingGravity; if (!g || g.x === null || Date.now() - lastLevel < 200) return; lastLevel = Date.now();
+let lastLevel = 0, grav = null, restG = null, tilted = 0;
+const angle = (a, b) => Math.acos(Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1))) * 180 / Math.PI;
+function motion(g) {
+  const now = [g.x, g.y, g.z]; grav = grav ? grav.map((v, i) => v + (now[i] - v) * 0.2) : now;
+  // Calibrado y de pronto inclinado más de 3°: alguien movió el celular.
+  tilted = cal && restG && angle(grav, restG) > 3 ? tilted + 1 : 0;
+  if (tilted > 8) lost();
+  if (Date.now() - lastLevel < 200) return; lastLevel = Date.now();
   let a = Math.atan2(g.x, g.y) * 180 / Math.PI; a -= Math.round(a / 90) * 90;
   $("level").textContent = Math.hypot(g.x, g.y) < 3 ? "acostado boca arriba" : Math.abs(a) < 1.5 ? "derecho" : `ladeado ${Math.round(Math.abs(a))}°`;
-});
+}
+function lost() { // la calibración ya no sirve
+  cal = false; tilted = 0;
+  if (run.on) { warn(); finish("El celular se movió. Alinéalo y calibra de nuevo", true); } else finish();
+}
+addEventListener("devicemotion", (e) => { const g = e.accelerationIncludingGravity; if (g && g.x !== null) motion(g); });
 
 /* ---------------------------------- Resultado --------------------------------- */
 const summary = () => [
-  "Prueba de cámara VB Prep, versión 4", navigator.userAgent,
+  "Prueba de cámara VB Prep, versión 5", navigator.userAgent,
   ...report.cam.map((r) => r.fps ? `Cámara ${r.size}: ${r.fps.toFixed(1)} fps (pedidos ${r.asked}), peor cuadro ${r.worst.toFixed(0)} ms, perdidos ${r.lost}, hora del cuadro ${r.cap ? `sí, ${r.delay.toFixed(0)} ms` : "no"}` : `Cámara ${r.w} × ${r.h}: no funcionó`),
   `Audio: retraso informado ${ctx ? Math.round((ctx.outputLatency || 0) * 1000) : "?"} ms (base ${ctx ? Math.round((ctx.baseLatency || 0) * 1000) : "?"} ms)`,
   `Botón: ${report.press.length} toques${report.press.length ? ` (${[...new Set(report.press)].join(", ")})` : ""}`, `Nivel: ${$("level").textContent}`, `Calibración: ${report.cal || "no se hizo"}`,
