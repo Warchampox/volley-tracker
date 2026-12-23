@@ -28,8 +28,9 @@ Patrones (reutilizar, no inventar variantes):
   del ancho, centrado, en `--line-strong`); al enfocar, subrayado azul de
   2px; en una serie completada (`.is-done`) no lleva subrayado.
   Encabezado y fila salen de la misma plantilla (`setColumns`), con
-  anchos fijos en variables `--col-*` de `.vt-sets`. El trofeo de PR
-  va absoluto, nunca como columna.
+  anchos fijos en variables `--col-*` de `.vt-sets`. El trofeo de PR flota antes
+  del check; solo en unilaterales y de tiempo tiene columna fija (ver
+  "Espacios" en docs/estilo.md).
 - Fila de rutina: texto + círculo azul de Iniciar; las acciones
   secundarias van en una hoja inferior desde el botón ⋯
   (`actionSheetHTML`), no como íconos sueltos.
@@ -43,7 +44,7 @@ Patrones (reutilizar, no inventar variantes):
   Ejercicios, sus Recientes y "Tus ejercicios" de Progreso — no
   recalcular marcas por otro lado. Recorre las sesiones una vez por
   render. Marca = peso máx (0 kg no cuenta) / lastre máx o reps máx en
-  peso corporal / segundos máx en tiempo.
+  peso corporal / segundos máx en tiempo / menor tiempo en sprint.
 - Fila de ejercicio del catálogo (`catalogRowHTML`): nombre + "Mejor
   53 kg · hoy" (`fmtMark` + `fmtRelDate`), mini curva (`sparklineHTML`,
   solo con 3+ sesiones) y chevron. El tipo se menciona solo si no es
@@ -61,7 +62,8 @@ Patrones (reutilizar, no inventar variantes):
   sesiones agrupadas por mes con el total del mes en el label.
 - Selector compacto de filtros = `.vt-pills` (rango de Progreso,
   métrica del detalle, rango del Historial, KG/%1RM del editor).
-  Nunca chips con scroll horizontal.
+  Nunca chips con scroll horizontal, salvo los de
+  grupo del selector de ejercicios.
 - Interruptor (`.vt-switch`): checkbox con pista 44×26 y perilla
   blanca, azul encendido. En Ajustes y en el modal de ejercicio.
 - Editor de rutina: mismo bloque que la sesión en vivo; objetivos como
