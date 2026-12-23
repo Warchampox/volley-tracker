@@ -207,3 +207,13 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   aviso con dos lentos y no con uno, "Última vez", semanas y descarga. Un
   respaldo de la versión anterior y uno nuevo con sprints y semanas se importan
   idénticos.
+
+## 2026-12-22 — Página de cámara, versión 4
+- Falla vista en las fotos de la prueba en casa: te detectaba tarde. La página
+  seguía aprendiendo el fondo con la persona todavía en la imagen y la iba
+  tomando como fondo. Ahora no aprende mientras hay alguien con sus colores, ni
+  hasta 0,7 s después.
+- También: descuenta el cambio de exposición como proporción (no como suma), no
+  toma la sombra como parte de la persona y anota el nivel al calibrar.
+- Simulación con pasadas seguidas (144): la v3 perdía 41 y se atrasaba cada vez
+  más; la v4 no pierde ninguna. No toca la app: `CACHE_NAME` no cambia.

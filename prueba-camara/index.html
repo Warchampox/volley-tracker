@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
     <button class="main" id="copy">Copiar resultado</button>
     <p id="copyMsg" role="status" class="dim">Copia un texto corto para pegarlo en el chat. No incluye fotos.</p>
     <button id="fresh">Buscar versión nueva de esta página</button>
-    <p class="dim">Versión 3</p>
+    <p class="dim">Versión 4</p>
   </section>
 </main>
 <script>
@@ -102,9 +102,9 @@ const G = 96, TRAVEL = 12; // avance mínimo antes de cruzar, en columnas
 function makeDetector() {
   const N = G * G, C = (G - 1) / 2, bg = new Float32Array(N * 3), lo = new Float32Array(N * 3).fill(999), hi = new Float32Array(N * 3).fill(-999), LO = new Float32Array(N * 3), HI = new Float32Array(N * 3), v = new Float32Array(N * 3); // v: luz, rojo-verde, azul-verde
   const lum = new Int32Array(511), mask = new Uint8Array(N), BINS = 8 * 13 * 13, who = new Float32Array(BINS), back = new Float32Array(BINS), like = new Uint8Array(BINS);
-  let seen = 0, need = 0.15 * G, known = false, prev = null, trail = [], pend = null, moved = 0, still = 0, tall = [], frames = 0;
-  const bin = (R, g, b, med) => { // color sin el cambio general de luz
-    const y = Math.min(255, Math.max(0, (R + 2 * g + b) / 4 - med)), k = (v) => Math.min(12, Math.max(0, Math.round(v / 8) + 6));
+  let seen = 0, tallNeed = 0.15 * G, hold = 0, known = false, prev = null, trail = [], pend = null, moved = 0, still = 0, tall = [], frames = 0;
+  const bin = (R, g, b, gain) => { // color sin el cambio general de luz
+    const y = Math.min(255, (R + 2 * g + b) / 4 * gain), k = (v) => Math.min(12, Math.max(0, Math.round(v * gain / 8) + 6));
     return (y >> 5) * 169 + k(R - g) * 13 + k(b - g);
   };
   const smooth = (h) => { const o = new Float32Array(BINS); let sum = 0;
@@ -112,25 +112,30 @@ function makeDetector() {
       for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) { const Y = y + i, A = a + j, B = b + k; if (Y >= 0 && Y < 8 && A >= 0 && A < 13 && B >= 0 && B < 13) o[Y * 169 + A * 13 + B] += v / 27; } }
     return o.map((v) => v / (sum || 1)); };
   const blend = (px, k) => { for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) bg[i * 3 + c] += (px[i * 4 + c] - bg[i * 3 + c]) * k; };
-  let med = 0;
-  function compare(px) { // diferencia con el fondo, sin el cambio general de luz (mediana)
-    lum.fill(0); for (let i = 0; i < N; i++) lum[Math.round((px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] - bg[i * 3] - bg[i * 3 + 1] - bg[i * 3 + 2]) / 3) + 255]++;
-    let acc = 0; for (med = 0; med < 511; med++) if ((acc += lum[med]) >= N / 2) break; med -= 255;
-    for (let i = 0; i < N; i++) { const g = px[i * 4 + 1], k = i * 3; v[k] = (px[i * 4] + g + px[i * 4 + 2]) / 3 - med; v[k + 1] = px[i * 4] - g; v[k + 2] = px[i * 4 + 2] - g; }
+  let gain = 1; // la cámara aclara u oscurece toda la imagen cuando entras: se deshace
+  function compare(px) { // deja en `v` cada punto, sin el cambio general de luz (mediana de la razón con el fondo)
+    lum.fill(0); let n = 0;
+    for (let i = 0; i < N; i++) { const a = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2], b = bg[i * 3] + bg[i * 3 + 1] + bg[i * 3 + 2]; if (a > 60 && b > 60) { n++; lum[Math.min(510, Math.round(b / a * 200))]++; } }
+    let acc = 0, m = 0; for (; m < 511; m++) if ((acc += lum[m]) >= n / 2) break; gain = n ? m / 200 : 1;
+    for (let i = 0; i < N; i++) { const g = px[i * 4 + 1] * gain, k = i * 3, R = px[i * 4] * gain, b = px[i * 4 + 2] * gain; v[k] = (R + g + b) / 3; v[k + 1] = R - g; v[k + 2] = b - g; }
   }
+  const shade = (i) => { // ¿es el mismo fondo, solo más oscuro? (la sombra de la persona)
+    const k = i * 3, L = (bg[k] + bg[k + 1] + bg[k + 2]) / 3, q = v[k] / (L || 1);
+    return q > 0.4 && q < 0.96 && Math.abs(v[k + 1] - q * (bg[k] - bg[k + 1])) < 9 && Math.abs(v[k + 2] - q * (bg[k + 2] - bg[k + 1])) < 9;
+  };
   const spot = () => { for (let i = 0; i < N; i++) { const k = i * 3; mask[i] = v[k] < LO[k] || v[k] > HI[k] || v[k + 1] < LO[k + 1] || v[k + 1] > HI[k + 1] || v[k + 2] < LO[k + 2] || v[k + 2] > HI[k + 2] ? 1 : 0; } };
   function widen() { // la rama puede llegar un poco más allá: vale también lo visto a 2 puntos
     for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) for (let c = 0; c < 3; c++) { let a = 999, b = -999;
       for (let j = Math.max(0, y - 2); j <= Math.min(G - 1, y + 2); j++) for (let i = Math.max(0, x - 2); i <= Math.min(G - 1, x + 2); i++) { const k = (j * G + i) * 3 + c; if (lo[k] < a) a = lo[k]; if (hi[k] > b) b = hi[k]; }
       const k = (y * G + x) * 3 + c, m = 5 + (b - a) * 0.1; LO[k] = a - m; HI[k] = b + m; }
   }
-  function group(px) { // columnas ocupadas, y de ellas el grupo más cercano al centro
+  function group(px, need = tallNeed) { // columnas ocupadas, y de ellas el grupo más cercano al centro
     let out = null, a = -1, last = -9, top = 0;
     const close = () => { if (a >= 0 && last - a >= 2) { const d = a > C ? a - C : last < C ? C - last : 0; if (!out || d < out.d) out = { a, b: last, d }; } };
     for (let x = 0; x < G; x++) {
       let best = 0, own = 0, n = 0, gap = 0, m = 0;
       for (let y = 0; y < G; y++) { const i = y * G + x;
-        if (mask[i]) { n += gap + 1; gap = 0; if (known && like[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], med)]) m++; if (n > best) { best = n; own = m; } }
+        if (mask[i]) { n += gap + 1; gap = 0; if (known && like[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], gain)] && !shade(i)) m++; if (n > best) { best = n; own = m; } }
         else if (n && ++gap > 3) { n = gap = m = 0; } }
       if (best < need || (known && own < best * 0.35)) continue;
       top = Math.max(top, best); if (x - last > 3) { close(); a = x; } last = x;
@@ -170,7 +175,7 @@ function makeDetector() {
       if (mode === "empty") {
         if (seen < 15) { blend(px, 1 / ++seen); return null; }
         compare(px); for (let k = 0; k < N * 3; k++) { if (v[k] < lo[k]) lo[k] = v[k]; if (v[k] > hi[k]) hi[k] = v[k]; }
-        blend(px, 0.02); for (let i = 0; i < N; i += 3) back[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], 0)]++;
+        blend(px, 0.02); for (let i = 0; i < N; i += 3) back[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], 1)]++;
         return null;
       }
       if (mode === "stand") { // listo cuando algo grande lleva cerca de 1 s quieto sobre la raya
@@ -180,24 +185,28 @@ function makeDetector() {
         const calm = !prev?.o || (Math.abs(o.a - prev.o.a) < 5 && Math.abs(o.b - prev.o.b) < 5); prev = { t, o };
         if (!calm) { still = 0; tall = []; who.fill(0); return null; }
         still ||= t; tall.push(o.top);
-        for (let x = o.a; x <= o.b; x++) for (let y = 0; y < G; y++) { const i = y * G + x; if (mask[i]) who[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], med)]++; }
+        for (let x = Math.max(o.a, C - 16 | 0); x <= Math.min(o.b, C + 16); x++) for (let y = 0; y < G; y++) { const i = y * G + x; if (mask[i] && !shade(i)) who[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], gain)]++; }
         if (t - still < 1200) return null;
         const P = smooth(who), B = smooth(back); let good = 0, all = 0;
         for (let i = 0; i < BINS; i++) { like[i] = P[i] + 2e-4 > (B[i] + 2e-4) * 1.2 ? 1 : 0; all += who[i]; if (like[i]) good += who[i]; }
         tall.sort((a, b) => a - b); const h = tall[tall.length >> 1];
-        need = Math.max(8, Math.min(G / 2, h * 0.4)); known = true; forget();
+        tallNeed = Math.max(8, Math.min(G / 2, h * 0.4)); known = true; hold = t; forget();
         return { size: h / G, clear: good / all };
       }
       compare(px);
-      if (mode === "idle") { spot(); // el fondo sigue a la luz y a las ramas; lo que tiene tus colores no enseña nada
-        for (let i = 0; i < N; i++) { const mine = mask[i] && like[bin(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], med)];
-          for (let k = i * 3; k < i * 3 + 3; k++) { const s = (hi[k] - lo[k]) * 0.0003; lo[k] += s; hi[k] -= s; if (!mine) { if (v[k] < lo[k]) lo[k] += (v[k] - lo[k]) * 0.3; if (v[k] > hi[k]) hi[k] += (v[k] - hi[k]) * 0.3; } } }
-        if (++frames % 30 === 0) widen();
-        blend(px, 0.03); forget();
+      if (mode === "idle") { // el fondo sigue a la luz y a las ramas, pero NUNCA mientras estás en la imagen:
+        // si no, te va aprendiendo como fondo y después te ve tarde o no te ve.
+        spot(); if (group(px, tallNeed / 2)) hold = t;
+        if (t - hold > 700) {
+          for (let k = 0; k < N * 3; k++) { const s = (hi[k] - lo[k]) * 0.0003; lo[k] += s; hi[k] -= s; if (v[k] < lo[k]) lo[k] += (v[k] - lo[k]) * 0.1; if (v[k] > hi[k]) hi[k] += (v[k] - hi[k]) * 0.1; }
+          if (++frames % 30 === 0) widen();
+          for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) bg[i * 3 + c] += (px[i * 4 + c] * gain - bg[i * 3 + c]) * 0.02;
+        }
+        forget();
         let out = 0; for (let i = 0; i < N; i++) out += mask[i];
         moved = out > N / 2 ? moved + 1 : 0; return moved > 20 ? { moved: true } : null; // cambió casi toda la imagen
       }
-      spot(); const o = group(px); if (!o) blend(px, 0.02);
+      spot(); const o = group(px);
       return cross(o, t);
     },
   };
@@ -344,7 +353,7 @@ function calibrate() {
   later(60000, () => { report.cal = "no la reconoció"; warn(); finish("No te pude reconocer. Revisa que tu cuerpo se vea entero sobre la raya", true); });
 }
 function known(c) {
-  stopSounds(); cal = true; report.cal = `porte ${Math.round(c.size * 100)} % del alto`;
+  stopSounds(); cal = true; report.cal = `porte ${Math.round(c.size * 100)} % del alto, nivel ${$("level").textContent}`;
   addShot("Así te reconozco", c.size < 0.18 ? "Te ve poco: acércate, o usa ropa distinta al fondo" : "Lo rosado tiene que cubrir casi todo tu cuerpo");
   beep(ctx.currentTime + 0.02, 1320); beep(ctx.currentTime + 0.22, 1320); go();
 }
@@ -398,7 +407,7 @@ addEventListener("devicemotion", (e) => {
 
 /* ---------------------------------- Resultado --------------------------------- */
 const summary = () => [
-  "Prueba de cámara VB Prep, versión 3", navigator.userAgent,
+  "Prueba de cámara VB Prep, versión 4", navigator.userAgent,
   ...report.cam.map((r) => r.fps ? `Cámara ${r.size}: ${r.fps.toFixed(1)} fps (pedidos ${r.asked}), peor cuadro ${r.worst.toFixed(0)} ms, perdidos ${r.lost}, hora del cuadro ${r.cap ? `sí, ${r.delay.toFixed(0)} ms` : "no"}` : `Cámara ${r.w} × ${r.h}: no funcionó`),
   `Audio: retraso informado ${ctx ? Math.round((ctx.outputLatency || 0) * 1000) : "?"} ms (base ${ctx ? Math.round((ctx.baseLatency || 0) * 1000) : "?"} ms)`,
   `Botón: ${report.press.length} toques${report.press.length ? ` (${[...new Set(report.press)].join(", ")})` : ""}`, `Nivel: ${$("level").textContent}`, `Calibración: ${report.cal || "no se hizo"}`,
