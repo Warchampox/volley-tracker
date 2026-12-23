@@ -187,3 +187,13 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
   su porte y que venga avanzando desde un lado. Ignora los toques repetidos
   del audífono 5 s después de partir. Con ramas simuladas: v2 dio cerca de 40
   llegadas falsas por cada 6 pasadas; v3, ninguna. No distingue a dos personas.
+
+## 2026-12-22 — Sprints y semanas (v48)
+- Tipo Sprint y semanas de una rutina, aprobados por Martín en una versión de
+  prueba. Detalle en docs/sprints-y-semanas.md. Bloque de sprints en rosado y
+  sin repetir el objetivo en una línea aparte (pedido suyo).
+- 10 pruebas nuevas; el robot ahora también toca sprints y semanas.
+- sw.js → vbprep-v48.
+- Falta en el teléfono: escribir el tiempo con el teclado numérico y el
+  selector de semanas en una carpeta. Pendiente: sugerencias para la próxima
+  sesión, altura de saltos en cm y la medición con cámara.

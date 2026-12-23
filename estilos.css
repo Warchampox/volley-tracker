@@ -31,6 +31,8 @@
   --fs-player-big: clamp(72px, 26vw, 104px); /* SOLO la cuenta regresiva del reproductor */
   --fs-player-fin: 72px;   /* SOLO el "2/2" de "Circuito completo" */
   --superset: #9B7FE0; /* reservado EXCLUSIVO para el acento de grupos de superserie */
+  --sprint: #E0609F; /* reservado EXCLUSIVO para el bloque de sprints (lo que se hace en la pista) */
+  --sprint-bg: #1D0C15; /* --sprint al 13 % sobre --bg, opaco */
   --dropset: #E0793B;  /* reservado EXCLUSIVO para el estado "drop set" de una serie */
   --line-strong: #68687A; /* borde de controles vacíos que tienen que leerse (check sin marcar): 3,6:1 sobre --bg */
 
@@ -1886,3 +1888,36 @@ input[type="file"] { display: none; }
 .vt-ghost-screen { z-index: 20; display: flex; justify-content: center; } /* bajo la nav (30) */
 .vt-ghost-screen > .vt-content { width: 100%; max-width: 480px; }
 .vt-ghost-sheet { z-index: 62; }
+
+/* Sprints: bloque tintado, como el circuito pero de otro color, porque se hacen
+   en la pista y no en el gimnasio. */
+.vt-block.vt-sprint { border-left-color: var(--sprint); background: var(--sprint-bg); padding-right: var(--sp-4); }
+.vt-sprint .vt-surface .is-active { background: rgba(224, 96, 159, 0.32); }
+/* Las filas son opacas (tapan "Eliminar" al deslizar): acá, del color del bloque. */
+.vt-sprint .vt-set-row { background: var(--sprint-bg); border-bottom-color: var(--line-soft); }
+.vt-sprint .vt-set-row.is-done { background: linear-gradient(rgba(111, 174, 124, 0.16), rgba(111, 174, 124, 0.16)), var(--sprint-bg); }
+.vt-sprint .vt-set-row.is-warmup.is-done { background: linear-gradient(rgba(235, 235, 245, 0.08), rgba(235, 235, 245, 0.08)), var(--sprint-bg); }
+.vt-sprint .vt-set-row.is-pr { background: linear-gradient(rgba(232, 163, 61, 0.16), rgba(232, 163, 61, 0.16)), var(--sprint-bg); }
+.vt-col-drop { flex: 0 0 52px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xs); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt-set-row .vt-col-drop .vt-pr { position: static; }
+.vt-surface { margin: 0 0 var(--sp-2); }
+.vt-sprint-cut { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text); }
+.vt-sprint-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.vt-sprint-foot label { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-dim); }
+.vt-sprint-foot input { width: 56px; min-height: var(--touch); text-align: center; }
+
+/* Semanas de una rutina */
+.vt-week-row { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-dim); }
+.vt-week-row span { min-width: 9.5em; text-align: center; }
+.vt-week-row b, .vt-weeks b { color: var(--text); font-weight: 600; }
+.vt-week-row button { width: var(--touch); height: var(--touch); display: grid; place-items: center; }
+.vt-week-row button:disabled { opacity: 0.3; }
+.vt-turn-l svg { transform: rotate(90deg); }
+.vt-turn-r svg { transform: rotate(-90deg); }
+.vt-weeks-start { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); }
+.vt-weeks { border-bottom: 1px solid var(--line); margin-bottom: var(--sp-3); }
+.vt-weeks-row { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.vt-weeks-row button { min-width: 40px; min-height: var(--touch); border: none; border-radius: var(--r-sm); background: transparent; color: var(--text-dim); font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; display: inline-grid; place-items: center; }
+.vt-weeks-row .is-active { background: var(--surface-2); color: var(--text); }
+.vt-weeks-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 48px; font-size: var(--fs-sm); color: var(--text-dim); }
+.vt-weeks-foot label { display: flex; align-items: center; gap: var(--sp-2); }

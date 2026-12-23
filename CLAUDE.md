@@ -12,6 +12,7 @@ esa parte. No leas los demás.
 | --- | --- |
 | una pantalla, fila, menú, hoja, gesto, el editor u Organizar | `docs/componentes.md` |
 | datos guardados, exportar, importar, historial, récords, eliminar ejercicios | `docs/datos.md` |
+| sprints o semanas de una rutina | `docs/sprints-y-semanas.md` |
 | circuitos, su editor, la biblioteca o el reproductor | `docs/circuitos.md` |
 | cualquier movimiento o transición | `docs/animaciones.md` |
 | mapa muscular, músculos sugeridos, saltos | `docs/mapa-muscular.md` |
@@ -32,7 +33,8 @@ anterior; buscar con grep, nunca leerla entera).
 - Solo el respaldo completo reemplaza datos; los archivos parciales agregan y
   nunca traen 1RM.
 - Todo recorrido de `exercises` contempla los circuitos (`exItems`,
-  `isCircuit`, `itemExerciseIds`).
+  `isCircuit`, `itemExerciseIds`). El de las rutinas, además, todas sus
+  semanas (`routineItems`, `routineLists`, `mapRoutineLists`).
 - Al quitar o mover ítems de una lista: `supersetGroups(lista)` ANTES del
   cambio y `normalizeLinks(lista, grupos)` después.
 - Todo texto o id que entra al HTML pasa por `esc()`.
@@ -41,6 +43,14 @@ anterior; buscar con grep, nunca leerla entera).
 - `CACHE_NAME` de sw.js sube en cada entrega.
 - Confirmaciones propias (`askConfirm`), nunca `confirm()` del navegador.
 - Textos en español de Chile, simples. Sin "che" ni argentinismos.
+
+## Qué decide Claude y qué se pregunta (Martín, 2026-12-22)
+- Claude decide solo: cómo programarlo, el orden del código, las pruebas, los
+  arreglos de fallas y los detalles de interfaz que sigan el estilo actual. Lo
+  que decida lo dice al final.
+- Se pregunta antes de: cambiar cómo se guardan los datos, quitar algo que
+  Martín usa, cambiar la navegación o el estilo general, sumar servicios
+  externos o algo pagado, y publicar.
 
 ## Pruebas (obligatorias)
 - `python3 -m http.server 8734` y abrir `http://localhost:8734/tests/`. Tiene
@@ -104,7 +114,8 @@ anterior; buscar con grep, nunca leerla entera).
   ícono azul usa `--blue-text` #5A8BEE (el #3B6FE0 como texto no llega a
   4,5:1). Ámbar EXCLUSIVO para
   PR/trofeo, verde EXCLUSIVO para serie completada — no reasignar esos
-  colores a nada más. Sin marca de agua, sin tinte de fondo en bloques.
+  colores a   colores a nada más. Sin marca de agua. Sin tinte de fondo en bloques, con dos
+  excepciones: circuito (azul) y sprints (rosado).
 - Tipografía (2026-10-23): UNA familia, la del sistema (SF en iPhone,
   Roboto en Android), en una sola variable `--font`
   (`system-ui, -apple-system, "Roboto", "Segoe UI", sans-serif`). Sin
@@ -159,7 +170,9 @@ anterior; buscar con grep, nunca leerla entera).
   botones primarios y los selectores con opción activa (píldoras,
   interruptor, RPE 1–10).
 - Colores reservados: ámbar = PR, verde = serie completada, azul
-  #3B6FE0 = marca, morado = superserie, naranja = drop set, rojo =
+  #3B6FE0 = marca, morado = superserie, naranja = drop set, rosado
+  `--sprint` #E0609F = bloque de sprints (se hacen en la pista, no en el
+  gimnasio), rojo =
   eliminar/fallida (`--red-fill` #B24A40 para rellenos con texto blanco,
   `--red-text` #D46A60 para texto e íconos). Los grupos musculares NUNCA usan uno de esos ni
   repiten color entre sí. Paleta por defecto (`DEFAULT_GROUPS`):

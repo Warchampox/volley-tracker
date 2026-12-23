@@ -188,3 +188,93 @@ prueba("Atrás: cierra lo de más arriba, de a un paso", async () => {
   await atras(); igual(a.leer("[!!ui.popover, !!ui.progressDetail]"), [false, true], "primero el menú"); await atras(); igual(a.leer("[!!ui.progressDetail, ui.tab]"), [false, "ejercicios"], "después el detalle");
   await atras(); igual(a.leer("ui.tab"), "rutinas"); igual(a.leer("backTarget()"), null, "en Entrenar ya no queda nada que cerrar"); a.cerrar();
 });
+
+/* ---------------- Sprints ---------------- */
+const SPRINT = { id: "sp", name: "Sprint", group: "Piernas", type: "sprint" };
+const CON_SPRINT = [...EJERCICIOS, SPRINT];
+const sprint = (distance, timeMs, mas = {}) => ({ distance, timeMs, surface: "pista", rpe: null, done: true, ...mas });
+const itemSprint = (sprints = [{ sets: 2, distance: 20 }], mas = {}) => ({ exerciseId: "sp", sprints, restSeconds: 0, note: "", ...mas });
+
+prueba("sprint: menos tiempo es récord, y solo contra la misma distancia, superficie y forma de medir", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, sessions: [sesion("a", 3, [{ exerciseId: "sp", sets: [sprint(20, 3200)] }])] });
+  const pr = (...s) => { a.w.__s = s; return a.leer('prFlags("sprint", window.__s, priorStats("sp"), false)'); };
+  igual(pr(sprint(20, 3120)), [true], "3,12 le gana a 3,20"); igual(pr(sprint(20, 3200)), [false], "empatar no cuenta"); igual(pr(sprint(20, 3300)), [false]);
+  igual(pr(sprint(20, 3300, { surface: "tierra" }), sprint(30, 4300), sprint(20, 3300, { method: "camara" })), [true, true, true], "sin marca anterior propia");
+  igual(pr(sprint(20, 0), sprint(20, 3000, { setType: "warmup" })), [false, false], "sin medir o calentamiento");
+  igual(a.leer('prFlags("time", [{seconds:60,done:true}], { maxS: 45 }, false)'), [true], "la plancha sigue siendo más tiempo es mejor");
+  a.cerrar();
+});
+prueba("sprint: sesión completa, no suma kilos ni saltos y suma metros", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, routines: [rutina([itemSprint([{ sets: 2, distance: 20 }, { sets: 1, distance: 30, effort: 95 }])])] });
+  await a.tocar("routine-start");
+  igual(a.leer("ui.activeSession.exercises[0].sets.map((s) => [s.distance, s.effort ?? null])"), [[20, null], [20, null], [30, 95]]);
+  cierto(a.hay(".vt-block.vt-sprint"), "falta el bloque de otro color"); cierto(a.texto().includes("al 95 %"), "falta el esfuerzo pedido");
+  await a.escribir('[data-f="timeMs"][data-set="0"]', "312"); igual(a.w.document.querySelector('[data-f="timeMs"]').value, "3,12");
+  await a.tocar("sprint-surface", '[data-surface="tierra"]');
+  for (const i of [0, 1, 2]) await a.tocar("set-check", `[data-set="${i}"]`);
+  await a.terminar();
+  const s = a.guardado("sessions")[0];
+  igual(s.exercises[0].sets.map((x) => [x.distance, x.timeMs, x.surface]), [[20, 3120, "tierra"], [20, 0, "tierra"], [30, 0, "tierra"]]);
+  igual(a.leer("[sessionVolume(sessions[0], false), sessionJumps(sessions[0]), sessionSprints(sessions[0])]"), [0, 0, { n: 3, m: 70 }]);
+  cierto(a.texto().includes("3 sprints, 70 m"), "faltan los metros en el resumen"); a.cerrar();
+});
+prueba("sprint: muestra \"Última vez\", sin repetir el objetivo en una línea aparte", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, sessions: [sesion("a", 3, [{ exerciseId: "sp", sets: [sprint(20, 3200)] }, { exerciseId: "sq", sets: [serie(60, 5)] }])], routines: [rutina([itemSprint(), item("sq")])] });
+  await a.tocar("routine-start"); igual([...a.w.document.querySelectorAll('[data-a="last-open"]')].map((b) => b.dataset.ex), ["0", "1"]); cierto(!a.texto().includes("2 × 20 m"), "sobra la línea del objetivo");
+  await a.tocar("last-open"); cierto(a.texto().includes("3,20"), "falta el tiempo de la última vez"); a.cerrar();
+});
+prueba("sprint: avisa con dos seguidos más de 3 % lentos, no con uno", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT });
+  const cut = (...t) => { a.w.__s = t.map((x) => sprint(20, x)); return a.leer("sprintDrops(window.__s).cut"); };
+  igual(cut(3000, 3100), false, "uno"); igual(cut(3000, 3100, 3120), true, "dos"); igual(cut(3000, 3100, 3050, 3100), false, "no seguidos"); igual(cut(3000, 3080, 3085), false, "bajo 3 %");
+  a.cerrar();
+});
+prueba("sprint: se ve en Progreso, el detalle y el historial, y se corrige", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, sessions: [sesion("b", 0, [{ exerciseId: "sp", sets: [sprint(20, 3100), sprint(30, 4400)] }]), sesion("a", 7, [{ exerciseId: "sp", sets: [sprint(20, 3200)] }])] });
+  await a.tocar("tab", '[data-tab="progreso"]'); cierto(a.hay("#sprints-canvas"), "falta la sección Sprints");
+  a.leer('ui.progressDetail = "sp"; render()'); cierto(!a.texto().includes("1RM"), "un sprint no tiene 1RM"); for (const m of ["20 m en 3,10 s", "30 m en 4,40 s"]) cierto(a.texto().includes(m), "falta la marca " + m);
+  a.leer("ui.progressDetail = null; render()"); await a.tocar("progress-section", '[data-section="historial"]'); await a.tocar("session-detail-open");
+  await a.tocar("sheet-open", '[data-kind="session"]'); await a.tocar("session-edit"); await a.escribir('[data-i="sedit"][data-f="timeMs"]', "305"); await a.tocar("session-edit-save");
+  igual(a.guardado("sessions")[0].exercises[0].sets[0].timeMs, 3050); a.cerrar();
+});
+prueba("sprint: el editor guarda las distancias y cambiar de tipo no rompe la rutina", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, routines: [rutina([itemSprint(), item("sq")])] });
+  a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); render()'); await a.tocar("editor-sprint-add"); await a.escribir('[data-field="effort"][data-b="1"]', "95"); await a.tocar("editor-save");
+  igual(a.guardado("routines")[0].exercises[0].sprints, [{ sets: 2, distance: 20 }, { sets: 2, distance: 30, effort: 95 }]);
+  a.leer('exercises.find((x) => x.id === "sq").type = "sprint"; adaptToTypeChange("sq", "sprint", false)');
+  await a.tocar("routine-start"); igual(a.leer("ui.activeSession.exercises[1].sets.map((s) => s.distance)"), [20, 20]); a.cerrar();
+});
+
+/* ---------------- Semanas ---------------- */
+const conSemanas = (id, folderId = null) => rutina([item("sq", { targetReps: 1 })], { id, name: id, folderId, week: 0, weeks: [{ exercises: null }, { exercises: [item("sq", { targetReps: 2 })] }, { exercises: [item("sq", { targetReps: 3 }), item("pr")], deload: true }] });
+prueba("semanas: el selector cambia toda la carpeta y no toca el historial", async () => {
+  const a = await abrir({ "routine-folders": [{ id: "f1", name: "Ciclo" }], settings: { tutorialDone: true, sound: false, vibrate: false, openFolders: ["f1"] }, routines: [conSemanas("d1", "f1"), conSemanas("d2", "f1"), rutina([item("re")], { id: "x", folderId: "f1" })] });
+  await a.tocar("routine-start"); await a.tocar("set-check"); await a.terminar(); a.leer("ui.sessionSummary = null; render()");
+  const historial = a.memoria.get("sessions"); igual(JSON.parse(historial)[0].week, 1);
+  await a.tocar("week-step", '[data-d="1"]'); await a.tocar("week-step", '[data-d="1"]');
+  igual(a.guardado("routines").map((r) => [r.week, r.exercises.length]), [[2, 2], [2, 2], [null, 1]]); cierto(a.texto().includes("Semana 3 de 3, descarga"), "falta la semana");
+  await a.tocar("week-step", '[data-d="-1"]'); await a.tocar("week-step", '[data-d="-1"]');
+  igual(a.guardado("routines")[0], conSemanas("d1", "f1"), "ir y volver deja todo igual"); igual(a.memoria.get("sessions"), historial, "historial"); a.cerrar();
+});
+prueba("semanas: editar otra semana no cambia en la que vas, y cancelar no deja rastro", async () => {
+  const a = await abrir({ routines: [conSemanas("d1")] }), antes = a.memoria.get("routines");
+  const editar = () => a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); render()');
+  editar(); await a.tocar("editor-week", '[data-n="1"]'); igual(a.leer("editorState() === ui.editorSnapshot"), true, "mirar no es cambiar");
+  await a.escribir('[data-field="targetReps"]', "9"); a.leer("ui.editingRoutine = null; render()"); igual(JSON.stringify(a.leer("routines")), antes, "cancelar");
+  editar(); await a.tocar("editor-week", '[data-n="1"]'); await a.escribir('[data-field="targetReps"]', "9"); await a.tocar("editor-week-add"); await a.tocar("editor-save");
+  const r = a.guardado("routines")[0]; igual([r.week, r.exercises[0].targetReps, r.weeks.length, r.weeks[1].exercises[0].targetReps, r.weeks[3].exercises[0].targetReps], [0, 1, 4, 9, 9]);
+  editar(); await a.tocar("editor-week-del"); await a.tocar("confirm-yes"); await a.tocar("editor-save"); igual([a.guardado("routines")[0].weeks.length, a.guardado("routines")[0].exercises[0].targetReps], [3, 9], "quitar la semana en que vas");
+  a.cerrar();
+});
+prueba("semanas: respaldo, duplicar y eliminar un ejercicio cuentan todas las semanas", async () => {
+  const datos = () => ({ "custom-exercises": CON_SPRINT, sessions: [sesion("a", 1, [{ exerciseId: "sp", sets: [sprint(20, 3120)] }])], routines: [conSemanas("d1"), rutina([itemSprint()], { id: "s1" })] });
+  let a = await abrir(datos()); const json = JSON.stringify(a.leer('buildExportData("backup")')); a.cerrar();
+  a = await abrir({}); await a.importar(JSON.parse(json)); igual(a.guardado("routines"), JSON.parse(json).routines); igual(a.guardado("sessions"), JSON.parse(json).sessions);
+  a.leer('ui.sheet = null; render()'); cierto(a.leer('buildRoutineShare("d1")')["custom-exercises"].some((x) => x.id === "pr"), "compartir incluye los ejercicios de otras semanas");
+  await a.eliminarDelCatalogo("pr"); igual(a.guardado("routines").find((r) => r.id === "d1").weeks[2].exercises.map((x) => x.exerciseId), ["sq"]); a.cerrar();
+});
+prueba("semanas: un archivo con semanas dañadas se repara", async () => {
+  const a = await abrir({});
+  await a.importar({ app: "volley-tracker", version: 1, kind: "routines", routines: [{ ...conSemanas("d1"), week: 40, weeks: [null, { exercises: "x" }, { exercises: [item("sq")] }] }, { ...rutina([item("sq")]), weeks: "hola", week: 2 }], "custom-exercises": EJERCICIOS });
+  const r = a.guardado("routines"); igual([r[0].week, r[0].weeks], [1, [{ exercises: [] }, { exercises: null }]]); igual("weeks" in r[1], false); a.cerrar();
+});

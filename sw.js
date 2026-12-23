@@ -6,7 +6,7 @@
    No hay build tools: solo edita esta constante.
 ======================================================================================= */
 
-const CACHE_NAME = "vbprep-v47";
+const CACHE_NAME = "vbprep-v48";
 // Chart.js y SortableJS (CDN) en una caché de nombre FIJO que `activate` no borra:
 // si se actualiza la app sin señal, siguen estando los gráficos y el arrastre.
 const CDN_CACHE = "vbprep-cdn";
