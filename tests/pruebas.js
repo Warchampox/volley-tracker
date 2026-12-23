@@ -278,3 +278,31 @@ prueba("semanas: un archivo con semanas dañadas se repara", async () => {
   await a.importar({ app: "volley-tracker", version: 1, kind: "routines", routines: [{ ...conSemanas("d1"), week: 40, weeks: [null, { exercises: "x" }, { exercises: [item("sq")] }] }, { ...rutina([item("sq")]), weeks: "hola", week: 2 }], "custom-exercises": EJERCICIOS });
   const r = a.guardado("routines"); igual([r[0].week, r[0].weeks], [1, [{ exercises: [] }, { exercises: null }]]); igual("weeks" in r[1], false); a.cerrar();
 });
+const semanas = (id, listas, mas = {}) => rutina(listas[0], { id, name: id, week: 0, weeks: listas.map((l, i) => ({ exercises: i ? l : null })), ...mas });
+prueba("semanas: marcar \"Descarga\" en el editor se guarda", async () => {
+  const a = await abrir({ routines: [semanas("d1", [[item("sq")], [item("sq")]])] });
+  a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); render()'); await a.tocar("editor-week", '[data-n="1"]');
+  a.w.document.querySelector('[data-c="editor-week-deload"]').click(); await espera(30); igual(a.leer("editorIsDirty()"), true, "cuenta como cambio");
+  await a.tocar("editor-save"); igual(a.guardado("routines")[0].weeks.map((w) => !!w.deload), [false, true]); await a.tocar("week-step", '[data-d="1"]'); cierto(a.texto().includes("Semana 2 de 2, descarga"), "falta en el selector");
+  a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); render()'); a.w.document.querySelector('[data-c="editor-week-deload"]').click(); await a.tocar("editor-save"); igual("deload" in a.guardado("routines")[0].weeks[1], false, "desmarcar"); a.cerrar();
+});
+prueba("semanas: en una carpeta, la rutina con menos semanas no traba a las demás", async () => {
+  const a = await abrir({ "routine-folders": [{ id: "f1", name: "Ciclo" }], settings: { tutorialDone: true, sound: false, vibrate: false, openFolders: ["f1"] },
+    routines: [semanas("corta", [[item("sq")], [item("sq")]], { folderId: "f1" }), semanas("larga", [[item("pr")], [item("pr")], [item("pr")], [item("pr")]], { folderId: "f1" })] });
+  const van = () => a.leer("routines.map((r) => r.week)");
+  for (const esperado of [[1, 1], [1, 2], [1, 3]]) { await a.tocar("week-step", '[data-d="1"]'); igual(van(), esperado); }
+  cierto(a.texto().includes("Semana 4 de 4"), "falta la semana"); for (const esperado of [[1, 2], [1, 1], [0, 0]]) { await a.tocar("week-step", '[data-d="-1"]'); igual(van(), esperado, "de vuelta"); } a.cerrar();
+});
+prueba("semanas: cambiar de semana con la sesión abierta no mezcla las semanas al terminar", async () => {
+  const a = await abrir({ routines: [semanas("d1", [[item("sq")], [item("pr")]])] });
+  await a.tocar("routine-start"); await a.tocar("set-check"); await a.tocar("session-minimize"); await a.tocar("week-step", '[data-d="1"]'); a.leer("ui.sessionMinimized = false; render()");
+  a.leer('ui.picker = "session"; addExerciseFromPicker("mi"); ui.picker = null; render()'); await a.tocar("set-check", '[data-ex="1"]'); await a.terminar();
+  igual(a.leer("ui.sessionSummary.routineDiff.added.map((x) => x.id)"), ["mi"], "solo lo agregado hoy"); await a.tocar("summary-sync-routine");
+  const r = a.guardado("routines")[0]; igual([r.week, r.exercises.map((x) => x.exerciseId), r.weeks[0].exercises.map((x) => x.exerciseId)], [1, ["pr"], ["sq", "mi"]], "se agrega a la semana de la sesión"); a.cerrar();
+});
+prueba("semanas: eliminar un ejercicio con el editor abierto lo suelta de los circuitos de todas las semanas", async () => {
+  const a = await abrir({ routines: [semanas("d1", [[item("sq")], [circuito()]])] });
+  a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); ui.progressDetail = "pl"; ui.detailOverRoutines = true; render()');
+  await a.tocar("sheet-open", '[data-kind="exercise"]'); await a.tocar("ex-del"); await a.tocar("confirm-yes");
+  igual(a.leer("ui.editingRoutine.weeks[1].exercises[0].steps[0]").exerciseId, null); a.cerrar();
+});

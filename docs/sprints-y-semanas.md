@@ -36,8 +36,10 @@ Martín el 2026-12-22 (datos y diseño).
   una versión anterior de la app abre la rutina igual.
 - La semana cambia SOLO cuando la persona la toca (`setRoutineWeek`). En una
   carpeta, el selector mueve juntas sus rutinas con semanas; ninguna pasa de su
-  última.
+  última: la más corta espera ahí mientras las otras siguen (`weekPos`).
 - En el editor, mirar otra semana no es un cambio y guardar no mueve la semana
   en que se va (`ui.editorHomeWeek`). "+" copia la que se ve. Hasta 26.
-- La sesión guarda `week` (desde 1), solo para mostrarla.
+- La sesión guarda `week` (desde 1), para mostrarla y para que "Cambios en tu
+  rutina" compare y actualice esa semana, aunque después se haya elegido otra
+  (`routineAtWeek`).
 - `cleanWeeks` repara lo que venga de un archivo.

@@ -114,7 +114,7 @@ anterior; buscar con grep, nunca leerla entera).
   ícono azul usa `--blue-text` #5A8BEE (el #3B6FE0 como texto no llega a
   4,5:1). Ámbar EXCLUSIVO para
   PR/trofeo, verde EXCLUSIVO para serie completada — no reasignar esos
-  colores a   colores a nada más. Sin marca de agua. Sin tinte de fondo en bloques, con dos
+  colores a nada más. Sin marca de agua. Sin tinte de fondo en bloques, con dos
   excepciones: circuito (azul) y sprints (rosado).
 - Tipografía (2026-10-23): UNA familia, la del sistema (SF en iPhone,
   Roboto en Android), en una sola variable `--font`

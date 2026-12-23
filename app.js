@@ -713,10 +713,18 @@ function cleanWeeks(r) {
   r.weeks = w.map((x, i) => ({ exercises: i === r.week ? null : Array.isArray(x.exercises) ? x.exercises : [], ...(x.deload ? { deload: true } : {}) }));
   return r;
 }
+// Dónde va un grupo de rutinas (desde 0): la que tiene menos semanas espera en
+// su última. null = van en semanas distintas.
+function weekPos(list) {
+  const p = Math.max(...list.map((r) => r.week));
+  return list.every((r) => r.week === Math.min(p, r.weeks.length - 1)) ? p : null;
+}
+// La rutina vista en la semana `week` (desde 1, como la guarda la sesión), aunque después se haya elegido otra.
+const routineAtWeek = (r, week) => hasWeeks(r) && Array.isArray(r.weeks[num(week) - 1]?.exercises) ? r.weeks[num(week) - 1] : r;
 // "‹ Semana 2 de 9 ›": en la carpeta mueve juntas todas sus rutinas con semanas.
 function weekStepperHTML(list, attrs) {
-  const max = Math.max(...list.map((r) => r.weeks.length)), cur = list[0].week;
-  const same = list.every((r) => r.week === cur), deload = same && list.some((r) => r.weeks[r.week]?.deload);
+  const max = Math.max(...list.map((r) => r.weeks.length)), cur = weekPos(list);
+  const same = cur !== null, deload = same && list.some((r) => r.weeks[cur]?.deload);
   return `<div class="vt-week-row">
     <button class="vt-btn-ghost vt-turn-l" data-a="week-step" data-d="-1" ${attrs} aria-label="Semana anterior" ${same && cur === 0 ? "disabled" : ""}>${icon("chevDown", 20)}</button>
     <span>${same ? `<b>Semana ${cur + 1}</b> de ${max}${deload ? ", descarga" : ""}` : "Semanas distintas"}</span>
@@ -5489,9 +5497,10 @@ function finishSession() {
     if (s.routineId && !practice) {
       const routine = routines.find((r) => r.id === s.routineId);
       if (routine) {
-        const originalIds = new Set(routine.exercises.map((re) => isCircuit(re) ? re.id : re.exerciseId));
+        const planned = routineAtWeek(routine, s.week).exercises; // la semana con que partió la sesión
+        const originalIds = new Set(planned.map((re) => isCircuit(re) ? re.id : re.exerciseId));
         const finalIds = new Set(exItems(cleaned.exercises).map((e) => e.exerciseId));
-        const routineCircuits = new Map(routine.exercises.filter(isCircuit).map((c) => [c.id, c]));
+        const routineCircuits = new Map(planned.filter(isCircuit).map((c) => [c.id, c]));
         const conf = (c) => { const { log, templateId, ...rest } = c; return JSON.stringify(rest); }; // guardarlo para reusar no es cambiarlo
         const added = [...finalIds].filter((eid) => !originalIds.has(eid) && map[eid])
           .map((eid) => ({ id: eid, name: map[eid]?.name || "(ejercicio eliminado)" }))
@@ -5506,7 +5515,7 @@ function finishSession() {
         const stillHere = new Set(s.exercises.map(itemKey));
         const removed = (s.explicitlyRemoved || []).filter((x, i, arr) => originalIds.has(x.id) && !stillHere.has(x.id) && arr.findIndex((y) => y.id === x.id) === i);
         if (added.length > 0 || removed.length > 0 || changed.length > 0) {
-          routineDiff = { routineId: routine.id, routineName: routine.name, added, removed, changed };
+          routineDiff = { routineId: routine.id, week: s.week, routineName: routine.name, added, removed, changed };
         }
       }
     }
@@ -6936,8 +6945,8 @@ document.addEventListener("click", (e) => {
     case "week-step": { // en una carpeta avanzan juntas; ninguna pasa de su última semana
       const list = routines.filter((r) => hasWeeks(r) && (el.dataset.folder ? r.folderId === el.dataset.folder : r.id === id));
       if (!list.length) break;
-      const same = list.every((r) => r.week === list[0].week), d = +el.dataset.d;
-      const to = same ? list[0].week + d : Math[d > 0 ? "max" : "min"](...list.map((r) => r.week));
+      const pos = weekPos(list), d = +el.dataset.d;
+      const to = pos !== null ? pos + d : Math[d > 0 ? "max" : "min"](...list.map((r) => r.week));
       list.forEach((r) => setRoutineWeek(r, to));
       persistRoutines();
       render();
@@ -7388,8 +7397,9 @@ document.addEventListener("click", (e) => {
     }
     case "summary-sync-routine": {
       const diff = ui.sessionSummary?.routineDiff;
-      const routine = diff && routines.find((r) => r.id === diff.routineId);
-      if (routine) {
+      const target = diff && routines.find((r) => r.id === diff.routineId);
+      if (target) {
+        const routine = routineAtWeek(target, diff.week);
         const strip = (c) => { const { log, ...rest } = deepClone(c); return rest; };
         (diff.changed || []).forEach((x) => { const i = routine.exercises.findIndex((re) => isCircuit(re) && re.id === x.id); if (i >= 0) routine.exercises[i] = strip(x.circuit); });
         diff.added.forEach((x) => {
@@ -7841,7 +7851,7 @@ document.addEventListener("click", (e) => {
         unlink(ui.activeSession?.exercises || []);
         sessions.forEach((x) => unlink(x.exercises)); persistSessions();
         // Editor abierto y sesión en curso: fuera los ítems sueltos (en la sesión, solo si no tenían series hechas).
-        if (ui.editingRoutine) { unlink(ui.editingRoutine.exercises); ui.editingRoutine = mapRoutineLists(ui.editingRoutine, without); }
+        if (ui.editingRoutine) { routineLists(ui.editingRoutine).forEach(unlink); ui.editingRoutine = mapRoutineLists(ui.editingRoutine, without); }
         if (ui.activeSession) {
           const list = ui.activeSession.exercises, groups = supersetGroups(list);
           for (let i = list.length - 1; i >= 0; i--)
@@ -8273,6 +8283,7 @@ document.addEventListener("change", (e) => {
     case "set-vibrate": settings.vibrate = el.checked; persistSettings(); break;
     case "step-side": ui.circuitSheet.draft.steps[ui.circuitSheet.stepIdx].eachSide = el.checked; break;
     case "cir-save-tpl": ui.circuitSheet.saveTpl = el.checked; break;
+    case "editor-week-deload": { const w = ui.editingRoutine.weeks[ui.editingRoutine.week]; if (el.checked) w.deload = true; else delete w.deload; break; }
     case "set-guides": // apagarlas no borra nada: imágenes y pasos vuelven al encenderlas
       settings.exerciseGuides = el.checked; persistSettings();
       if (el.checked) mediaLoadKeys();
