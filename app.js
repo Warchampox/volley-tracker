@@ -20,10 +20,10 @@ const noLoad = (type) => type === "time" || type === "sprint";
 // exerciseGroups (persistido) — ver más abajo.
 // Los colores de grupo NUNCA pueden coincidir con un color reservado: ámbar
 // (PR), verde (serie completada), azul de marca, morado (superserie), naranja
-// (drop set) ni rojo (eliminar/fallida). Tampoco se repiten entre sí.
+// (drop set), rosado (sprints) ni rojo (eliminar/fallida). Tampoco se repiten entre sí.
 const DEFAULT_GROUPS = [
   { name: "Piernas", color: "#3FB0A6" },    // teal
-  { name: "Pliometría", color: "#D86A9C" }, // rosado
+  { name: "Pliometría", color: "#F5B8AB" }, // durazno
   { name: "Empuje", color: "#A9C54A" },     // lima
   { name: "Tracción", color: "#4FB7E3" },   // celeste
   { name: "Hombro", color: "#C26AD8" },     // magenta
@@ -31,22 +31,25 @@ const DEFAULT_GROUPS = [
   { name: "Custom", color: "#6E7681" },     // gris
 ];
 
-// Colores por defecto de ANTES (hasta 2026-10-07): chocaban con los
-// reservados y se repetían. Solo sirven para la migración de abajo.
+// Colores por defecto de ANTES: chocaban con los reservados o se repetían.
+// Los `var(--…)` son de hasta 2026-10-07; el rosado de Pliometría, de hasta la
+// v49 (casi igual al de los sprints). Solo sirven para la migración de abajo.
 const OLD_GROUP_DEFAULTS = {
-  "Piernas": "var(--amber)", "Pliometría": "var(--green)", "Empuje": "var(--blue)", "Tracción": "var(--blue)",
-  "Hombro": "var(--red)", "Core": "var(--text-dim)", "Custom": "var(--text-dim)",
+  "Piernas": ["var(--amber)"], "Pliometría": ["var(--green)", "#D86A9C"], "Empuje": ["var(--blue)"], "Tracción": ["var(--blue)"],
+  "Hombro": ["var(--red)"], "Core": ["var(--text-dim)"], "Custom": ["var(--text-dim)"],
 };
 
 // Pasa a la paleta nueva los grupos predefinidos que todavía tienen su color
-// viejo por defecto. Uno recoloreado a mano no se toca (el selector nunca
-// ofreció esos `var(--…)`, así que nombre + color viejo = nunca se cambió).
+// viejo por defecto. Uno recoloreado a mano no se toca. El selector ya no ofrece
+// ninguno de esos colores, así que se puede correr siempre, sin marca de "ya pasó".
 // Devuelve true si cambió algo.
 function migrateGroupColors(groups) {
   let changed = false;
   for (const g of groups) {
     const fresh = DEFAULT_GROUPS.find((d) => d.name === g.name);
-    if (fresh && g.color === OLD_GROUP_DEFAULTS[g.name]) { g.color = fresh.color; changed = true; }
+    if (!fresh || !OLD_GROUP_DEFAULTS[g.name].includes(g.color)) continue;
+    g.color = groups.some((x) => x.color === fresh.color) ? freeGroupColor(null) : fresh.color;
+    changed = true;
   }
   return changed;
 }
@@ -54,8 +57,8 @@ function migrateGroupColors(groups) {
 // Paleta del selector al crear o recolorear un grupo: los 7 de arriba + 2
 // extra (amarillo y azul lavanda). Ninguno es un color reservado.
 const GROUP_PALETTE = [...DEFAULT_GROUPS.map((g) => g.color), "#E3C94F", "#7FA7FF"];
-// Colores reservados (PR, serie hecha, marca, eliminar, superserie, drop set): un grupo nunca los usa.
-const RESERVED_COLORS = ["#E8A33D", "#6FAE7C", "#3B6FE0", "#5A8BEE", "#C1594F", "#B24A40", "#D46A60", "#9B7FE0", "#E0793B"];
+// Colores reservados (PR, serie hecha, marca, eliminar, superserie, drop set, sprints): un grupo nunca los usa.
+const RESERVED_COLORS = ["#E8A33D", "#6FAE7C", "#3B6FE0", "#5A8BEE", "#C1594F", "#B24A40", "#D46A60", "#9B7FE0", "#E0793B", "#E0609F"];
 const isSafeColor = (c) => typeof c === "string" && (GROUP_PALETTE.includes(c) || /^#[0-9a-f]{6}$/i.test(c))
   && !RESERVED_COLORS.includes(c.toUpperCase());
 // Color para un grupo que llega de afuera: el suyo si es válido y no está
@@ -173,12 +176,7 @@ if (!Array.isArray(exerciseGroups) || exerciseGroups.length === 0) {
   exerciseGroups = DEFAULT_GROUPS.map((g) => ({ ...g }));
   save("exercise-groups", exerciseGroups);
 }
-// Migración de la paleta de grupos, una sola vez por dispositivo.
-if (!settings.groupPaletteV2) {
-  if (migrateGroupColors(exerciseGroups)) save("exercise-groups", exerciseGroups);
-  settings.groupPaletteV2 = true;
-  save("settings", settings);
-}
+if (migrateGroupColors(exerciseGroups)) save("exercise-groups", exerciseGroups);
 
 const persistRoutines = () => save("routines", routines);
 const persistSessions = () => save("sessions", sessions);

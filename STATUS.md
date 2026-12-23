@@ -115,3 +115,11 @@ Lo anterior al 2026-12-22 está en `docs/bitacora-2026.md`.
 - Se saca la skill `taste` (Martín, 2026-12-23): es sobre todo para páginas web.
 - Las entradas del 10 y del 16 de diciembre pasan a `docs/bitacora-2026.md`.
 - No toca la app: `CACHE_NAME` no cambia.
+
+## 2026-12-23 — Pliometría cambia de color (v50)
+- De rosado #D86A9C a durazno #F5B8AB (pedido por Martín): se confundía con los
+  sprints. Cambia solo si el grupo tenía el color de fábrica, también al importar un
+  respaldo anterior.
+- El rosado de los sprints faltaba en `RESERVED_COLORS`: un grupo importado podía
+  usarlo. `settings.groupPaletteV2` ya no se usa ni se borra.
+- 1 prueba nueva. sw.js → vbprep-v50. Falta verlo en el teléfono.

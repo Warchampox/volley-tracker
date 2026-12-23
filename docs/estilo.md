@@ -75,11 +75,13 @@ o texto. Reglas movidas tal cual desde CLAUDE.md el 2026-12-23.
   eliminar/fallida (`--red-fill` #B24A40 para rellenos con texto blanco,
   `--red-text` #D46A60 para texto e íconos). Los grupos musculares NUNCA usan uno de esos ni
   repiten color entre sí. Paleta por defecto (`DEFAULT_GROUPS`):
-  Piernas #3FB0A6 · Pliometría #D86A9C · Empuje #A9C54A · Tracción
+  Piernas #3FB0A6 · Pliometría #F5B8AB · Empuje #A9C54A · Tracción
   #4FB7E3 · Hombro #C26AD8 · Core #A89F91 · Custom #6E7681; el
-  selector (`GROUP_PALETTE`) suma #E3C94F y #7FA7FF. Los grupos
-  viejos se migraron una vez (`settings.groupPaletteV2`,
-  `migrateGroupColors`); uno recoloreado a mano no se toca.
+  selector (`GROUP_PALETTE`) suma #E3C94F y #7FA7FF. Un
+  grupo que todavía tiene un color de fábrica antiguo se pasa solo al nuevo
+  (`migrateGroupColors`, al abrir y al importar); uno recoloreado a mano no se
+  toca. Pliometría dejó el rosado #D86A9C en la v50: era casi igual al de los
+  sprints.
 - Unidades de volumen: el de UNA sesión va siempre en kg (`3.636 kg`:
   resumen, fila y detalle de sesión, barra minimizada); las toneladas
   (`7,3 t`) son solo para totales de semana o mes (`fmtVolume`).

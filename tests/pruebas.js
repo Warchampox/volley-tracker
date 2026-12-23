@@ -341,6 +341,19 @@ prueba("semanas: eliminar un ejercicio con el editor abierto lo suelta de los ci
   igual(a.leer("ui.editingRoutine.weeks[1].exercises[0].steps[0]").exerciseId, null); a.cerrar();
 });
 
+/* ---------------- Colores de grupo ---------------- */
+prueba("grupos: Pliometría deja el rosado, que es de los sprints; un color elegido a mano no se toca", async () => {
+  const grupos = [{ name: "Piernas", color: "#3FB0A6" }, { name: "Pliometría", color: "#D86A9C" }, { name: "Mío", color: "#7FA7FF" }], nuevo = "#F5B8AB";
+  const color = (g, n = "Pliometría") => g.find((x) => x.name === n).color;
+  let a = await abrir({ "exercise-groups": grupos, settings: { tutorialDone: true, groupPaletteV2: true } }); // como queda en un teléfono con la v49
+  igual(a.guardado("exercise-groups"), [grupos[0], { name: "Pliometría", color: nuevo }, grupos[2]]);
+  a.leer(`processImportedData(${JSON.stringify({ kind: "full", sessions: [], routines: [], "custom-exercises": EJERCICIOS, "exercise-groups": grupos })})`); await a.tocar("confirm-yes");
+  igual(color(a.guardado("exercise-groups")), nuevo, "un respaldo de la v49 vuelve a traer el rosado"); igual(color(a.guardado("exercise-groups"), "Mío"), "#7FA7FF"); a.cerrar();
+  a = await abrir({ "exercise-groups": [{ name: "Pliometría", color: "#7FA7FF" }] }); igual(color(a.guardado("exercise-groups")), "#7FA7FF", "lo había elegido él"); a.cerrar();
+  a = await abrir({}); igual(a.leer("GROUP_PALETTE.filter((c) => RESERVED_COLORS.includes(c))"), []); igual(a.leer("isSafeColor(getComputedStyle(document.documentElement).getPropertyValue('--sprint').trim())"), false, "un grupo puede usar el rosado de los sprints");
+  igual(color(a.guardado("exercise-groups")), nuevo); a.cerrar();
+});
+
 /* ---------------- Animación de inicio ---------------- */
 prueba("inicio: la animación se quita sola y deja la app lista", async () => {
   const a = await abrir({ routines: [rutina([item("sq")])] }, { inicio: true });

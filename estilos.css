@@ -1895,7 +1895,7 @@ input[type="file"] { display: none; }
 /* Sprints: bloque tintado, como el circuito pero de otro color, porque se hacen
    en la pista y no en el gimnasio. */
 .vt-block.vt-sprint { border-left-color: var(--sprint); background: var(--sprint-bg); padding-right: var(--sp-4); }
-/* Su sección en Ejercicios lleva el mismo fondo: el rosado solo no la separa de Pliometría. */
+/* Su sección en Ejercicios lleva el mismo fondo que su bloque. */
 .vt-group-block.vt-sprint { background: var(--sprint-bg); padding-right: var(--sp-2); }
 .vt-sprint .vt-surface .is-active { background: rgba(224, 96, 159, 0.32); }
 /* Las filas son opacas (tapan "Eliminar" al deslizar): acá, del color del bloque. */
