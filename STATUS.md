@@ -197,3 +197,13 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
 - Falta en el teléfono: escribir el tiempo con el teclado numérico y el
   selector de semanas en una carpeta. Pendiente: sugerencias para la próxima
   sesión, altura de saltos en cm y la medición con cámara.
+- Revisión antes de publicar: 44 pruebas y robot (1200 toques, semilla 5) sin
+  fallas. Cuatro fallas encontradas y arregladas, cada una con su prueba:
+  "Descarga" en el editor no se guardaba; en una carpeta, la rutina con menos
+  semanas trababa el selector; al cambiar de semana con la sesión abierta, el
+  resumen comparaba con otra semana; y eliminar un ejercicio con el editor
+  abierto no lo soltaba de los circuitos de las otras semanas.
+- Verificado a 390 y 360 px: crear el ejercicio, dos distancias, 312 → 3,12,
+  aviso con dos lentos y no con uno, "Última vez", semanas y descarga. Un
+  respaldo de la versión anterior y uno nuevo con sprints y semanas se importan
+  idénticos.
