@@ -37,6 +37,8 @@ Leer antes de tocar el mapa, MUSCLE_HINTS o los saltos.
   vuelve a dibujar los gráficos y borra la selección. Período vacío:
   cuerpo en `--muscle-0` y "Sin series en este período"; la sección solo
   se oculta si no hay ninguna sesión.
+- Los músculos de un ejercicio se leen con `musclesOf(ex)`: un sprint usa siempre
+  `SPRINT_MUSCLES` (ver docs/sprints-y-semanas.md).
 - `MUSCLE_HINTS` (app.js) sugiere músculos al CREAR un ejercicio mientras no
   se toquen: gana la PRIMERA regla que calce, así que el orden importa
   (palabras completas, plural con -s / -es, `requires` para "peso muerto").

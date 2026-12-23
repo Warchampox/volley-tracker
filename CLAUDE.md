@@ -79,6 +79,8 @@ anterior; buscar con grep, nunca leerla entera).
   licencia MIT de su encabezado es OBLIGATORIO: no borrarlo. Etiquetas
   visibles: `gluteos` = "Glúteo mayor" y `abductores` = "Glúteo medio" (los
   ids no cambian).
+- `inicio.js` (2026-12-23): la animación al abrir la app, aparte de app.js. Sus
+  trazos son datos generados: no editarlos a mano. Ver `docs/animaciones.md`.
 - sw.js: subir `CACHE_NAME` en cada entrega. La instalación pide cada
   archivo con `cache: "reload"` para no guardar versiones viejas desde la
   caché HTTP del navegador; no quitarlo.
@@ -171,8 +173,8 @@ anterior; buscar con grep, nunca leerla entera).
   interruptor, RPE 1–10).
 - Colores reservados: ámbar = PR, verde = serie completada, azul
   #3B6FE0 = marca, morado = superserie, naranja = drop set, rosado
-  `--sprint` #E0609F = bloque de sprints (se hacen en la pista, no en el
-  gimnasio), rojo =
+  `--sprint` #E0609F = sprints (bloque y sección propia: se hacen en la pista, no
+  en el gimnasio), rojo =
   eliminar/fallida (`--red-fill` #B24A40 para rellenos con texto blanco,
   `--red-text` #D46A60 para texto e íconos). Los grupos musculares NUNCA usan uno de esos ni
   repiten color entre sí. Paleta por defecto (`DEFAULT_GROUPS`):

@@ -100,7 +100,7 @@ Patrones (reutilizar, no inventar variantes):
   contexto (Agregar / Reemplazar / Destacar ejercicio), buscador, chips de
   grupo deslizables (Todos + grupos; activo = fondo `--text`) y lista por
   secciones: RECIENTES (4 últimos usados que no están en la sesión o
-  rutina) y una por grupo con su barrita de color; al buscar, una sola
+  rutina), una por grupo con su barrita de color y "Sprints"; al buscar, una sola
   lista sin secciones. Fila: nombre 15/500 + "Mejor 53 kg · hace 4 días" /
   "Sin marca" / "Sin registros"; si ya está en la sesión o rutina, nombre
   en gris + etiqueta (se puede agregar igual). En "session" y "editor" se

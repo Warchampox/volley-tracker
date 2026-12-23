@@ -11,6 +11,17 @@ Martín el 2026-12-22 (datos y diseño).
   el tiempo es manual.
 - Ítem de rutina: `sprints: [{ sets, distance, effort }]`, un bloque por
   distancia. No usa `targetSets`, kg ni %1RM.
+- No va en un grupo muscular (Martín, 2026-12-22): en Ejercicios y en el selector
+  tiene su propia sección, "Sprints" (`SPRINT_KEY`), al final y con el fondo del
+  bloque; en Reparto, su propia fila. El formulario no pide grupo ni músculos.
+  Todo lo que agrupa usa `exGroupKey` / `exGroupLabel` / `exGroupColor`, nunca
+  `ex.group` directo.
+- El `group` y los `muscles` que un sprint ya tenía guardados NO se borran: solo
+  no se muestran, y vuelven si cambia de tipo. Uno nuevo se guarda con
+  `group: "Custom"`, para que una versión anterior lo pueda abrir.
+- En el mapa cuentan siempre los mismos músculos (`SPRINT_MUSCLES`, vía
+  `musclesOf`): isquiotibiales y glúteo mayor de principales; cuádriceps y
+  gemelos de secundarios.
 - Récord = MENOR tiempo, solo contra la misma distancia, superficie y forma de
   medir (`sprintKey`). El calentamiento no cuenta. Pueden salir varios récords
   en una sesión, uno por distancia.

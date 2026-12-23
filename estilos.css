@@ -1889,9 +1889,14 @@ input[type="file"] { display: none; }
 .vt-ghost-screen > .vt-content { width: 100%; max-width: 480px; }
 .vt-ghost-sheet { z-index: 62; }
 
+/* Animación de inicio (inicio.js): un lienzo encima de todo que se quita solo. */
+#intro { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 200; touch-action: none; }
+
 /* Sprints: bloque tintado, como el circuito pero de otro color, porque se hacen
    en la pista y no en el gimnasio. */
 .vt-block.vt-sprint { border-left-color: var(--sprint); background: var(--sprint-bg); padding-right: var(--sp-4); }
+/* Su sección en Ejercicios lleva el mismo fondo: el rosado solo no la separa de Pliometría. */
+.vt-group-block.vt-sprint { background: var(--sprint-bg); padding-right: var(--sp-2); }
 .vt-sprint .vt-surface .is-active { background: rgba(224, 96, 159, 0.32); }
 /* Las filas son opacas (tapan "Eliminar" al deslizar): acá, del color del bloque. */
 .vt-sprint .vt-set-row { background: var(--sprint-bg); border-bottom-color: var(--line-soft); }

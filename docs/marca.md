@@ -29,5 +29,7 @@ Leer antes de tocar íconos, logo, manifest o imágenes para compartir.
     Mascota de los estados vacíos (72px, opacidad 0,55) y del resumen de
     sesión (56px).
   Todos van en el precache de sw.js.
+- `inicio.js` lleva el logo como trazos, sacados del mismo PNG: si cambia el logo,
+  hay que regenerarlo (ver docs/animaciones.md).
 - Resumen de sesión: "como levantar N jugadores de vóleibol" (≈ 85 kg por
   jugador). Pie de las imágenes para compartir: "ENTRENADO CON VB PREP".

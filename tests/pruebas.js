@@ -245,6 +245,40 @@ prueba("sprint: el editor guarda las distancias y cambiar de tipo no rompe la ru
   await a.tocar("routine-start"); igual(a.leer("ui.activeSession.exercises[1].sets.map((s) => s.distance)"), [20, 20]); a.cerrar();
 });
 
+prueba("sprint: tiene su propia sección en Ejercicios y en el selector, fuera de los grupos", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, routines: [rutina([item("sq")])] });
+  await a.tocar("tab", '[data-tab="ejercicios"]');
+  const bloque = (t) => [...a.w.document.querySelectorAll(".vt-group-block")].find((b) => b.querySelector(".vt-group-title").textContent === t);
+  cierto(bloque("Sprints"), "falta la sección Sprints"); igual(bloque("Piernas").querySelector(".vt-group-count").textContent, "2", "Piernas cuenta solo sus ejercicios");
+  bloque("Sprints").querySelector('[data-a="exgroup-toggle"]').click(); await espera(30); cierto(bloque("Sprints").querySelector('[data-id="sp"]'), "el sprint va adentro");
+  a.leer("settings.openExerciseGroups = groupNames(); render()"); cierto(!bloque("Piernas").querySelector('[data-id="sp"]'), "el sprint sigue en Piernas");
+  a.leer('ui.progressDetail = "sp"; render()'); igual(a.w.document.querySelector(".vt-detail-title .vt-eyebrow").textContent, "Sprints");
+  a.leer("ui.progressDetail = null; render()"); await a.tocar("tab", '[data-tab="rutinas"]'); await a.tocar("routine-start"); await a.tocar("picker-open");
+  const sec = (t) => [...a.w.document.querySelectorAll("#picker-list section")].find((x) => x.querySelector(".vt-picker-sec").textContent.trim() === t);
+  cierto(sec("Sprints")?.querySelector('[data-id="sp"]'), "falta la sección Sprints en el selector"); cierto(!sec("Piernas").querySelector('[data-id="sp"]') && !sec("Otros"), "el sprint se repite en otra sección");
+  const chip = [...a.w.document.querySelectorAll("#picker-chips .vt-chip")].find((c) => c.textContent.trim() === "Sprints"); cierto(chip, "falta el filtro Sprints");
+  chip.click(); await espera(30); igual([...a.w.document.querySelectorAll('#picker-list [data-a="picker-pick"]')].map((b) => b.dataset.id), ["sp"]);
+  await a.escribir('[data-i="picker-q"]', "Sprint cuesta"); await a.tocar("picker-create"); igual(a.w.document.getElementById("exm-type").value, "sprint", "desde ese filtro, el ejercicio nuevo parte como sprint");
+  await a.tocar("ex-modal-save"); igual(a.guardado("custom-exercises").pop(), { id: a.guardado("custom-exercises").pop().id, name: "Sprint cuesta", group: "Custom", type: "sprint" }); a.cerrar();
+});
+prueba("sprint: el formulario no pide grupo ni músculos, y lo que ya estaba guardado no se pierde", async () => {
+  const viejo = { ...SPRINT, muscles: { primary: ["isquios"], secondary: [] } }, a = await abrir({ "custom-exercises": [...EJERCICIOS, viejo] });
+  const abrirForm = async (id) => { a.leer(`ui.tab = "ejercicios"; ui.progressDetail = "${id}"; render()`); await a.tocar("sheet-open", '[data-kind="exercise"]'); await a.tocar("ex-edit"); };
+  const ve = (id) => a.w.document.getElementById(id).offsetHeight > 0, tipo = async (v) => { const el = a.w.document.getElementById("exm-type"); el.value = v; el.dispatchEvent(new a.w.Event("change", { bubbles: true })); await espera(20); };
+  await abrirForm("sp"); igual([ve("exm-group"), ve("exm-muscles-row")], [false, false], "un sprint no pide grupo ni músculos");
+  await tipo("weight"); igual([ve("exm-group"), ve("exm-muscles-row"), a.w.document.getElementById("exm-group").value], [true, true, "Piernas"], "al cambiar de tipo vuelven, con lo guardado");
+  await tipo("sprint"); await a.escribir("#exm-name", "Sprint pista"); await a.tocar("ex-modal-save");
+  igual(a.guardado("custom-exercises").find((e) => e.id === "sp"), { ...viejo, name: "Sprint pista" });
+  await abrirForm("cm"); await tipo("sprint"); igual([ve("exm-group"), ve("exm-muscles-row"), ve("exm-muscles-jumps")], [false, false, false]); a.cerrar();
+});
+prueba("sprint: en el mapa cuentan siempre los músculos del sprint, y en el reparto van aparte", async () => {
+  const a = await abrir({ "custom-exercises": CON_SPRINT, sessions: [sesion("a", 0, [{ exerciseId: "sp", sets: [sprint(20, 3200), sprint(20, 0)] }, { exerciseId: "sq", sets: [serie(60, 5)] }])] });
+  igual(a.leer("muscleSets(sessions)"), { isquios: 2, gluteos: 2, cuadriceps: 2, gemelos: 1 }); igual(a.leer("muscleSets(sessions).unassigned"), 0);
+  igual(a.leer("groupSetCounts(sessions[0].exercises)"), [["Sprints", 2], ["Piernas", 1]]);
+  a.leer('ui.tab = "ejercicios"; ui.progressDetail = "sp"; render()'); cierto(!a.texto().includes("Sin músculos asignados"), "el detalle pide asignar músculos");
+  a.leer("ui.progressDetail = null; render()"); await a.eliminarDelCatalogo("sp"); igual(a.leer("groupSetCounts(sessions[0].exercises)[0]"), ["Sprints", 2], "eliminado del catálogo sigue siendo sprint"); a.cerrar();
+});
+
 /* ---------------- Semanas ---------------- */
 const conSemanas = (id, folderId = null) => rutina([item("sq", { targetReps: 1 })], { id, name: id, folderId, week: 0, weeks: [{ exercises: null }, { exercises: [item("sq", { targetReps: 2 })] }, { exercises: [item("sq", { targetReps: 3 }), item("pr")], deload: true }] });
 prueba("semanas: el selector cambia toda la carpeta y no toca el historial", async () => {
@@ -305,4 +339,21 @@ prueba("semanas: eliminar un ejercicio con el editor abierto lo suelta de los ci
   a.leer('openEditor({ ...deepClone(routines[0]), isNew: false }); ui.progressDetail = "pl"; ui.detailOverRoutines = true; render()');
   await a.tocar("sheet-open", '[data-kind="exercise"]'); await a.tocar("ex-del"); await a.tocar("confirm-yes");
   igual(a.leer("ui.editingRoutine.weeks[1].exercises[0].steps[0]").exerciseId, null); a.cerrar();
+});
+
+/* ---------------- Animación de inicio ---------------- */
+prueba("inicio: la animación se quita sola y deja la app lista", async () => {
+  const a = await abrir({ routines: [rutina([item("sq")])] }, { inicio: true });
+  cierto(a.hay("#intro"), "no partió la animación"); cierto(a.hay('[data-a="routine-start"]'), "la app tiene que estar lista atrás desde el principio");
+  for (let i = 0; i < 40 && a.hay("#intro"); i++) await espera(100);
+  cierto(!a.hay("#intro"), "la animación no se quitó"); await a.tocar("routine-start"); cierto(a.leer("!!ui.activeSession"), "la app no responde"); a.cerrar();
+});
+prueba("inicio: un toque la salta, sin apretar lo que hay atrás", async () => {
+  const a = await abrir({ routines: [rutina([item("sq")])] }, { inicio: true });
+  const el = a.w.document.elementFromPoint(195, 400); igual(el.id, "intro", "tapa toda la pantalla"); el.click(); await espera(30);
+  cierto(!a.hay("#intro"), "no se saltó"); cierto(a.leer("!ui.activeSession && ui.tab === 'rutinas' && !ui.editingRoutine"), "el toque llegó a la app"); a.cerrar();
+});
+prueba("inicio: con una sesión en curso no aparece", async () => {
+  let a = await abrir({ routines: [rutina([item("sq")])] }); await a.tocar("routine-start"); await a.tocar("set-check"); const m = a.memoria; a.cerrar();
+  a = await abrir(m, { inicio: true }); cierto(!a.hay("#intro"), "hace esperar en medio del entrenamiento"); cierto(a.leer("!!ui.activeSession"), "se perdió la sesión"); a.cerrar();
 });

@@ -227,3 +227,16 @@ Lo anterior al 2026-12-10 está en `docs/bitacora-2026.md`.
 - Si el celular se inclina más de 3° o cambia casi toda la imagen, avisa y pide
   calibrar. Antes seguía diciendo "Listo".
 - No toca la app: `CACHE_NAME` no cambia.
+
+## 2026-12-23 — Animación de inicio y sprints fuera de los grupos (v49)
+- Animación de inicio (`inicio.js`), aprobada por Martín en una muestra. Detalle en
+  docs/animaciones.md. No aparece con una sesión en curso.
+- Sprint deja de pedir grupo y músculos, y tiene su propia sección en Ejercicios, el
+  selector y Reparto. No cambia cómo se guardan los datos: el grupo que ya tenían
+  queda guardado. En el formulario, "Tipo de registro" va ahora antes que "Grupo
+  muscular".
+- Va también la versión 5 de la página de prueba de cámara (entrada de arriba).
+- 6 pruebas nuevas. sw.js → vbprep-v49.
+- Verificado a 390 y 360 px, sin conexión, con la app lenta para cargar, al
+  actualizar desde v48 y con un respaldo de v48.
+- Falta en el teléfono: que la animación se vea fluida al abrir la app instalada.

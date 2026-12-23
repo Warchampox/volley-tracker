@@ -34,7 +34,8 @@ const sesion = (id, dias, exercises, mas = {}) => ({ id, routineId: null, routin
 const serie = (weight, reps, mas = {}) => ({ weight, reps, done: true, ...mas });
 
 let htmlApp = null;
-async function abrir(datos = {}, { adelanto = 0 } = {}) {
+// `inicio`: con la animación de inicio, que en las demás pruebas no se carga.
+async function abrir(datos = {}, { adelanto = 0, inicio = false } = {}) {
   htmlApp ??= await (await fetch("../index.html", { cache: "no-store" })).text();
   const memoria = datos instanceof Map ? datos : new Map(Object.entries({ "custom-exercises": EJERCICIOS, settings: { tutorialDone: true, sound: false, vibrate: false }, ...datos })
     .map(([k, v]) => [k, JSON.stringify(v)]));
@@ -50,7 +51,7 @@ async function abrir(datos = {}, { adelanto = 0 } = {}) {
     if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});
   })()<\/script>`;
   window.__memoria = memoria;
-  marco.srcdoc = htmlApp.replace("<head>", `<head>${antes}`);
+  marco.srcdoc = (inicio ? htmlApp : htmlApp.replace(/<script src="inicio\.js"[^>]*><\/script>/, "")).replace("<head>", `<head>${antes}`);
   document.getElementById("marcos").append(marco);
   await new Promise((r) => { marco.onload = r; });
   const w = marco.contentWindow, $ = (s) => w.document.querySelector(s);
@@ -74,7 +75,7 @@ async function abrir(datos = {}, { adelanto = 0 } = {}) {
     async terminar() { await app.tocar("session-finish"); await app.tocarSi("confirm-yes"); },
     async eliminarDelCatalogo(id) {
       await app.tocar("tab", '[data-tab="ejercicios"]');
-      app.leer("settings.openExerciseGroups = groupNames(); render()");
+      app.leer("settings.openExerciseGroups = [...groupNames(), SPRINT_KEY]; render()");
       await app.tocar("prog-detail-open", `[data-id="${id}"]`); await app.tocar("sheet-open", '[data-kind="exercise"]');
       await app.tocar("ex-del"); await app.tocar("confirm-yes");
     },

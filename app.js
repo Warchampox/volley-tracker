@@ -79,7 +79,7 @@ const DEFAULT_EXERCISES = [
   { id: "ex_zancada_bulgara", name: "Zancada búlgara", group: "Piernas", type: "weight", muscles: { primary: ["cuadriceps", "gluteos"], secondary: ["aductores"] } },
   { id: "ex_hip_thrust", name: "Hip thrust", group: "Piernas", type: "weight", muscles: { primary: ["gluteos"], secondary: ["isquios"] } },
   { id: "ex_prensa", name: "Prensa", group: "Piernas", type: "weight", muscles: { primary: ["cuadriceps", "gluteos"], secondary: ["aductores"] } },
-  { id: "ex_sprint", name: "Sprint", group: "Piernas", type: "sprint", muscles: { primary: ["isquios", "gluteos"], secondary: ["cuadriceps", "gemelos"] } },
+  { id: "ex_sprint", name: "Sprint", group: "Piernas", type: "sprint", muscles: { primary: ["isquios", "gluteos"], secondary: ["cuadriceps", "gemelos"] } }, // va en "Sprints"; group y muscles quedan para versiones anteriores
   { id: "ex_salto_cajon", name: "Salto al cajón", group: "Pliometría", type: "bodyweight" },
   { id: "ex_salto_contramov", name: "Salto con contramovimiento", group: "Pliometría", type: "bodyweight" },
   { id: "ex_salto_una_pierna", name: "Salto a una pierna", group: "Pliometría", type: "bodyweight" },
@@ -471,7 +471,16 @@ const groupNames = () => exerciseGroups.map((g) => g.name);
 const groupColor = (name) => { const c = exerciseGroups.find((g) => g.name === name)?.color; return isSafeColor(c) ? c : undefined; };
 // Grupos abiertos en la pestaña Ejercicios: lo guardado, o en el primer uso
 // el primer grupo, para que el catálogo no se vea vacío.
-const openExerciseGroups = () => new Set(settings.openExerciseGroups ?? [exercises[0]?.group].filter(Boolean));
+const openExerciseGroups = () => new Set(settings.openExerciseGroups ?? (exercises[0] ? [exGroupKey(exercises[0])] : []));
+// Los sprints no van en un grupo muscular (se hacen en la pista): tienen su
+// propia sección, "Sprints". El `group` que ya tenían guardado queda intacto,
+// solo no se muestra; vuelve si el ejercicio cambia de tipo.
+const SPRINT_KEY = "__sprints"; // no choca con un grupo del usuario que se llame igual
+const exGroupKey = (ex) => ex?.type === "sprint" ? SPRINT_KEY : ex?.group || "Custom";
+const exGroupLabel = (ex) => ex?.type === "sprint" ? "Sprints" : ex?.group || "Custom";
+const exGroupColor = (ex) => ex?.type === "sprint" ? "var(--sprint)" : groupColor(ex?.group);
+const SPRINT_MUSCLES = { primary: ["isquios", "gluteos"], secondary: ["cuadriceps", "gemelos"] };
+const musclesOf = (ex) => ex?.type === "sprint" ? SPRINT_MUSCLES : ex?.muscles;
 
 /* ---------------------------------- Estado UI ---------------------------------- */
 
@@ -556,7 +565,7 @@ const exMap = () => Object.fromEntries(exercises.map((e) => [e.id, e]));
 const histMap = () => ({ ...deletedExercises, ...exMap() });
 const exType = (id) => histMap()[id]?.type || "weight";
 const exName = (id) => histMap()[id]?.name || "(ejercicio eliminado)";
-const exGroup = (id) => histMap()[id]?.group || "Custom";
+const exGroup = (id) => exGroupLabel(histMap()[id]);
 const exUnilateral = (id) => !!histMap()[id]?.unilateral;
 
 // Reps por lado de una serie unilateral. Si el set es viejo (de antes de que
@@ -928,7 +937,7 @@ function shiftAfterRemoval(idx, ctx) {
 // Color de acento del bloque de un ejercicio: morado de superserie si
 // pertenece a un grupo (todo el bloque, no solo la etiqueta A1/A2), si no
 // el color de su grupo muscular — igual dentro y fuera del modo Organizar.
-const blockAccentColor = (ex, lbl) => ex?.type === "sprint" ? "var(--sprint)" : lbl ? "var(--superset)" : (groupColor(ex?.group) || "var(--line)");
+const blockAccentColor = (ex, lbl) => lbl && ex?.type !== "sprint" ? "var(--superset)" : (exGroupColor(ex) || "var(--line)");
 
 /* ------------------------------------ Circuitos ------------------------------------
    Un circuito es un ítem más de routine.exercises / session.exercises
@@ -3915,10 +3924,11 @@ function muscleSets(sessionList) {
         for (const st of e.steps) {
           const sx = map[st.exerciseId];
           if (!sx || (st.mode === "reps" && countsJumps(sx))) continue; // en reps cuenta como saltos; en tiempo, al mapa
-          if (!sx.muscles) { unassigned += n; continue; }
+          const mu = musclesOf(sx);
+          if (!mu) { unassigned += n; continue; }
           counted += n;
-          sx.muscles.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
-          sx.muscles.secondary.forEach((id) => { out[id] = (out[id] || 0) + n * 0.5; });
+          mu.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
+          mu.secondary.forEach((id) => { out[id] = (out[id] || 0) + n * 0.5; });
         }
         continue;
       }
@@ -3926,10 +3936,11 @@ function muscleSets(sessionList) {
       if (!ex || countsJumps(ex)) continue;
       const n = e.sets.filter((st) => st.done !== false && getSetType(st) !== "warmup").length;
       if (!n) continue;
-      if (!ex.muscles) { unassigned += n; continue; }
+      const mu = musclesOf(ex);
+      if (!mu) { unassigned += n; continue; }
       counted += n;
-      ex.muscles.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
-      ex.muscles.secondary.forEach((id) => { out[id] = (out[id] || 0) + n * 0.5; });
+      mu.primary.forEach((id) => { out[id] = (out[id] || 0) + n; });
+      mu.secondary.forEach((id) => { out[id] = (out[id] || 0) + n * 0.5; });
     }
   // No enumerables: `unassigned` (series sin músculos) y `counted` (series que suman al mapa).
   Object.defineProperty(out, "unassigned", { value: unassigned, enumerable: false });
@@ -4194,7 +4205,7 @@ function featuredSheetHTML() {
         <div class="vt-modal-body">
           ${ids.length ? "" : `<p class="vt-muted vt-modal-note">Destaca hasta 5 ejercicios. Mientras no elijas ninguno, se muestran los 5 que más entrenas.</p>`}
           ${ids.map((id) => `<div class="vt-modal-row vt-modal-row-static">
-            <span class="vt-dotgroup" style="background:${groupColor(map[id].group) || "var(--text-dim)"}"></span>
+            <span class="vt-dotgroup" style="background:${exGroupColor(map[id]) || "var(--text-dim)"}"></span>
             <span class="vt-modal-row-name">${esc(map[id].name)}</span>
             <button class="vt-btn-ghost vt-danger" data-a="featured-remove" data-id="${esc(id)}" aria-label="Quitar de destacados">${icon("x", 16)}</button>
           </div>`).join("")}
@@ -4230,7 +4241,7 @@ function oneRMHintHTML(ex) {
 // secundarios, o "Sin músculos asignados · Asignar" (abre el modal con la hoja).
 function exerciseMusclesHTML(ex) {
   if (countsJumps(ex)) return `<p class="vt-muted vt-ex-muscles-text">Cuenta como saltos: no aparece en el mapa.</p>`;
-  const mu = ex.muscles;
+  const mu = musclesOf(ex);
   if (!mu) return `<p class="vt-muted vt-ex-muscles-text">Sin músculos asignados · <button class="vt-text-btn" data-a="ex-edit" data-id="${esc(ex.id)}" data-sheet="muscles">Asignar</button></p>`;
   const names = (ids) => ids.map(muscleLabel).join(", ");
   return `<div class="vt-ex-muscles">${bodyMapHTML(fixedLevels(mu), { height: 160 })}
@@ -4278,7 +4289,7 @@ function exerciseDetailHTML() {
     <header class="vt-header">
       <div class="vt-header-brand">
         <button class="vt-btn-icon" data-a="prog-detail-close" aria-label="Volver">${icon("back", 24)}</button>
-        <div class="vt-detail-title"><p class="vt-eyebrow">${esc(ex.group || "Custom")}</p><h1 class="vt-header-title-sm">${esc(ex.name)}</h1></div>
+        <div class="vt-detail-title"><p class="vt-eyebrow">${esc(exGroupLabel(ex))}</p><h1 class="vt-header-title-sm">${esc(ex.name)}</h1></div>
       </div>
       <button class="vt-more-btn" data-a="sheet-open" data-kind="exercise" data-id="${esc(exId)}" aria-label="Opciones del ejercicio">${icon("more", 20)}</button>
     </header>
@@ -4680,7 +4691,7 @@ function settingsHTML() {
 // Editar/Eliminar viven en el ⋯ de ese detalle, no en la lista.
 function catalogRowHTML(e, st) {
   // El tipo solo se menciona cuando NO es el caso común (peso × reps).
-  const kind = [e.type === "sprint" ? "Sprint" : e.type === "time" ? "Tiempo" : e.type === "bodyweight" ? "Peso corporal" : "", e.unilateral ? "Unilateral" : ""].filter(Boolean);
+  const kind = [e.type === "time" ? "Tiempo" : e.type === "bodyweight" ? "Peso corporal" : "", e.unilateral ? "Unilateral" : ""].filter(Boolean);
   const parts = [...kind];
   if (!st) { if (sessions.length) parts.push("Sin registros"); } // primer uso: nada que decir todavía
   else {
@@ -4718,8 +4729,9 @@ function recentExercisesHTML(stats) {
 // perder el foco del input de búsqueda.
 function exercisesListHTML() {
   const byGroup = {};
-  exercises.forEach((e) => { (byGroup[e.group] = byGroup[e.group] || []).push(e); });
-  const groups = Object.keys(byGroup);
+  exercises.forEach((e) => { const g = exGroupKey(e); (byGroup[g] = byGroup[g] || []).push(e); });
+  // Los sprints al final: no son un grupo muscular.
+  const groups = Object.keys(byGroup).sort((a, b) => (a === SPRINT_KEY) - (b === SPRINT_KEY));
   if (groups.length === 0) return emptyHTML("Sin ejercicios todavía", "Creemos el primero con el botón +.", "");
 
   const stats = exerciseStats();
@@ -4745,10 +4757,10 @@ function exercisesListHTML() {
     // settings.openExerciseGroups.
     const open = searching ? true : openSaved.has(g);
     const thisMonth = list.filter((e) => stats[e.id] && stats[e.id].lastDate >= monthAgo).length;
-    return `<div class="vt-group-block" data-fold="${esc(g)}" style="border-left-color:${groupColor(g) || "var(--line)"}">
+    return `<div class="vt-group-block ${g === SPRINT_KEY ? "vt-sprint" : ""}" data-fold="${esc(g)}" style="border-left-color:${exGroupColor(list[0]) || "var(--line)"}">
       <button type="button" class="vt-folder-toggle" data-a="exgroup-toggle" data-name="${esc(g)}" style="width:100%">
         ${icon(open ? "chevUp" : "chevDown", 16)}
-        <span class="vt-group-title" style="margin:0">${esc(g)}</span>
+        <span class="vt-group-title" style="margin:0">${esc(exGroupLabel(list[0]))}</span>
         <span class="vt-group-count">${list.length}${thisMonth ? ` · <b>${thisMonth} este mes</b>` : ""}</span>
       </button>
       ${open ? matches.map((e) => catalogRowHTML(e, stats[e.id])).join("") : ""}
@@ -4939,17 +4951,17 @@ function exerciseModalHTML() {
           <label>Nombre
             <input type="text" class="vt-input" id="exm-name" value="${esc(m.name)}" placeholder="Ej: Curl femoral" data-i="exm-name" autocomplete="off">
           </label>
-          <label>Grupo muscular
-            <select class="vt-input" id="exm-group" data-c="exm-group">
-              ${groupNames().map((g) => `<option value="${esc(g)}" ${m.group === g ? "selected" : ""}>${esc(g)}</option>`).join("")}
-            </select>
-          </label>
           <label>Tipo de registro
             <select class="vt-input" id="exm-type" data-c="exm-type" ${m.lockType ? "disabled" : ""}>
               ${Object.entries(TYPES).map(([id, t]) => `<option value="${id}" ${m.type === id ? "selected" : ""}>${t.label}</option>`).join("")}
             </select>
           </label>
-          <div class="vt-modal-field">
+          <label id="exm-group-row" style="${m.type === "sprint" ? "display:none" : ""}">Grupo muscular
+            <select class="vt-input" id="exm-group" data-c="exm-group">
+              ${groupNames().map((g) => `<option value="${esc(g)}" ${m.group === g ? "selected" : ""}>${esc(g)}</option>`).join("")}
+            </select>
+          </label>
+          <div class="vt-modal-field" id="exm-muscles-field" style="${m.type === "sprint" ? "display:none" : ""}">
             <span class="vt-field-label">Músculos</span>
             ${muscleRowHTML(m).replace('id="exm-muscles-row"', `id="exm-muscles-row" ${jumpsOn ? "hidden" : ""}`)}
             <p class="vt-muted vt-muscle-jumps" id="exm-muscles-jumps" ${jumpsOn ? "" : "hidden"}>Cuenta como saltos: no aparece en el mapa</p>
@@ -5013,10 +5025,14 @@ function pickerHTML() {
     </div>`;
 }
 
+// "Destacar" es para ejercicios con peso: ahí no hay sprints.
+const pickerHasSprints = () => ui.picker !== "featured" && exercises.some((e) => e.type === "sprint");
+
 function pickerChipsHTML() {
   const chip = (g, label, color) => `<button class="vt-chip ${ui.pickerGroup === g ? "is-active" : ""}" data-a="picker-group" data-group="${esc(g ?? "")}" aria-pressed="${ui.pickerGroup === g}">
-    ${isSafeColor(color) ? `<span class="vt-dotgroup" style="background:${color}"></span>` : ""}${esc(label)}</button>`;
-  return chip(null, "Todos") + exerciseGroups.map((g) => chip(g.name, g.name, g.color)).join("");
+    ${color === "var(--sprint)" || isSafeColor(color) ? `<span class="vt-dotgroup" style="background:${color}"></span>` : ""}${esc(label)}</button>`;
+  return chip(null, "Todos") + exerciseGroups.map((g) => chip(g.name, g.name, g.color)).join("")
+    + (pickerHasSprints() ? chip(SPRINT_KEY, "Sprints", "var(--sprint)") : "");
 }
 
 function pickerFooterHTML() {
@@ -5076,7 +5092,7 @@ function pickerExercisesHTML() {
     const withHistory = new Set(exercisesWithHistory());
     pool = exercises.filter((e) => withHistory.has(e.id));
   }
-  if (ui.pickerGroup) pool = pool.filter((e) => e.group === ui.pickerGroup);
+  if (ui.pickerGroup) pool = pool.filter((e) => exGroupKey(e) === ui.pickerGroup);
   const stats = exerciseStats(), current = pickerCurrentIds();
   const rows = (list) => list.map((e) => pickerRowHTML(e, stats, current)).join("");
   const section = (label, color, list) => !list.length ? "" : `<section>
@@ -5097,8 +5113,9 @@ function pickerExercisesHTML() {
     .sort((a, b) => stats[b.id].lastDate.localeCompare(stats[a.id].lastDate)).slice(0, 4);
   return section("Recientes", "var(--text-dim)", recent)
     + pickerCircuitsHTML("")
-    + exerciseGroups.map((g) => section(g.name, g.color, pool.filter((e) => e.group === g.name))).join("")
-    + section("Otros", null, pool.filter((e) => !exerciseGroups.some((g) => g.name === e.group)));
+    + exerciseGroups.map((g) => section(g.name, g.color, pool.filter((e) => exGroupKey(e) === g.name))).join("")
+    + section("Sprints", "var(--sprint)", pool.filter((e) => e.type === "sprint"))
+    + section("Otros", null, pool.filter((e) => e.type !== "sprint" && !exerciseGroups.some((g) => g.name === e.group)));
 }
 
 // Redibuja solo las partes del selector (chips, lista, botón de abajo), sin
@@ -6248,6 +6265,7 @@ function creditsSheetHTML() {
           <p>Mapa muscular: <b>react-native-body-highlighter</b>, de Hicham Elabbassi, licencia MIT.</p>
           <pre>${esc(BODYMAP_LICENSE)}</pre>
           <p class="vt-credits-next">Ícono de saltos: silueta de <a href="https://www.magnific.com/free-vector/hand-drawn-volleyball-silhouette_26412321.htm" target="_blank" rel="noopener">Freepik</a> (magnific.com), licencia gratuita con atribución.</p>
+          <p class="vt-credits-next">Animación de inicio: cuerpo base de <b>MakeHuman</b>, dominio público (CC0).</p>
         </div>
       </div>
     </div>`;
@@ -7258,7 +7276,8 @@ document.addEventListener("click", (e) => {
       // Con un chip de grupo activo, el ejercicio nuevo parte en ese grupo.
       // Lo ya elegido en el selector (ui.pickerSelected) se conserva.
       const hint = suggestMuscles(name);
-      ui.exerciseModal = { id: null, name, group: ui.pickerGroup || "Custom", type: "weight", pickerCtx: ui.picker,
+      const isSprint = ui.pickerGroup === SPRINT_KEY;
+      ui.exerciseModal = { id: null, name, group: (!isSprint && ui.pickerGroup) || "Custom", type: isSprint ? "sprint" : "weight", pickerCtx: ui.picker,
         muscles: hint || undefined, musclesSuggested: !!hint };
       ui.picker = null;
       ui.pickerQuery = "";
@@ -7890,8 +7909,9 @@ document.addEventListener("click", (e) => {
     }
     case "ex-modal-save": {
       const name = document.getElementById("exm-name").value.trim();
-      const group = document.getElementById("exm-group").value;
       const type = document.getElementById("exm-type").value;
+      // En un sprint el grupo no se ve ni se elige: queda el que ya tenía.
+      const group = type === "sprint" ? ui.exerciseModal.group || "Custom" : document.getElementById("exm-group").value;
       if (!name) { askAlert("Ponle un nombre al ejercicio."); break; }
       const prevName = exercises.find((x) => x.id === ui.exerciseModal.id)?.name; // si no cambió, no se revisa: puede haber gemelos de antes
       if (name !== prevName && exercises.some((x) => x.id !== ui.exerciseModal.id && normalizeName(x.name) === normalizeName(name))) { askAlert(`Ya hay un ejercicio llamado "${name}".`); break; }
@@ -8303,6 +8323,8 @@ document.addEventListener("change", (e) => {
       if (uniRow) uniRow.style.display = noLoad(el.value) ? "none" : "";
       const jumpsRow = document.getElementById("exm-jumps-row");
       if (jumpsRow) jumpsRow.style.display = noLoad(el.value) ? "none" : "";
+      // Un sprint no pide grupo ni músculos: van en su propia sección (musclesOf).
+      for (const rowId of ["exm-group-row", "exm-muscles-field"]) { const row = document.getElementById(rowId); if (row) row.style.display = el.value === "sprint" ? "none" : ""; }
       syncJumpsRow();
       break;
     }
@@ -8684,6 +8706,7 @@ if (settings.tutorialDone === undefined && !sessions.length && !routines.length 
 
 render();
 appReady = true;
+window.introAppReady?.(); // la animación de inicio parte recién ahora, con la app lista atrás
 notifySaveFailure(); // por si save() ya falló durante la carga
 if (settings.exerciseGuides) mediaLoadKeys(); // apagadas: IndexedDB ni se abre
 cleanOrphanFolders();

@@ -25,6 +25,25 @@ Leer antes de agregar o cambiar cualquier movimiento.
   posición de los botones.
 - Todo respeta "reducir movimiento" (`motionBefore` devuelve null).
 
+## Animación de inicio (`inicio.js`, 2026-12-23, pedida y aprobada por Martín)
+- Al abrir la app, el jugador del logo salta desde atrás de las letras, pasa por la
+  pose exacta del logo (cuadro 65 de 108) y remata; el golpe abre un círculo que
+  deja ver la app, ya lista atrás. 1,26 s. Un toque o una tecla la salta.
+- No aparece con una sesión en curso (el teléfono cierra la app entre series, y ahí
+  tiene que abrir al tiro) ni con "reducir movimiento".
+- `inicio.js` es independiente: no usa nada de app.js ni sus datos, salvo mirar si
+  existe `active-session`. Es el primer script de index.html, pero parte recién con
+  `window.introAppReady()`, que app.js llama al terminar de cargar: antes de eso el
+  dibujo se trabaría. Si la app se demora, espera en la pose del logo; a los 6 s se
+  quita pase lo que pase.
+- Se salta con `click`, no con `pointerdown`: si el lienzo se quita al bajar el dedo,
+  el mismo toque aprieta el botón de abajo.
+- Los trazos salen de `icons/vbprep-logo.png` (Canva) y los cuadros, del cuerpo base
+  de MakeHuman (CC0, con su crédito en Ajustes), esculpido hasta calzar con el
+  jugador. Son datos generados: NO se editan a mano. El programa que los genera no
+  está en el repo; lo tiene Martín (`inicio-fuentes.zip`). Si cambia el logo, hay que
+  generarlos de nuevo.
+
 ## Animaciones de detalle (2026-10-24)
 
 - Curva ÚNICA: token `--ease` = cubic-bezier(.2, .8, .2, 1). Solo CSS más
@@ -59,6 +78,6 @@ Leer antes de agregar o cambiar cualquier movimiento.
      azul 700 ms antes de ocultarse.
 - Todas respetan `prefers-reduced-motion: reduce`: el estado final aparece
   sin movimiento (reglas en estilos.css y `reducedMotion()` en app.js).
-- No se agregan animaciones a la carga de listas o pantallas, ni confeti,
+- Fuera de la de inicio, no se agregan animaciones a la carga de listas o pantallas, ni confeti,
   ni rebotes en otras partes. El rebote viejo del trofeo (`vt-pop-in`) se
   quitó.
